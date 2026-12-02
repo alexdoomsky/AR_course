@@ -132,6 +132,7 @@ public class WifiStartPanelController : MonoBehaviour
 
     #if UNITY_ANDROID && !UNITY_EDITOR
 
+
     private bool IsWifiConnected()
     {
         try
@@ -145,26 +146,36 @@ public class WifiStartPanelController : MonoBehaviour
                     "getSystemService",
                     "connectivity"))
                 {
-                    using (AndroidJavaObject network =
+                    using (AndroidJavaObject networks =
                     connectivityManager.Call<AndroidJavaObject>(
-                        "getActiveNetwork"))
+                        "getAllNetworks"))
                     {
-                        if (network == null)
-                            return false;
+                        int count = networks.Call<int>("length");
 
-                        using (AndroidJavaObject capabilities =
-                        connectivityManager.Call<AndroidJavaObject>(
-                            "getNetworkCapabilities",
-                            network))
+                        for (int i = 0; i < count; i++)
                         {
-                            if (capabilities == null)
-                                return false;
+                            using (AndroidJavaObject network =
+                            networks.Call<AndroidJavaObject>(
+                                "get",
+                                i))
+                            {
+                                using (AndroidJavaObject capabilities =
+                                connectivityManager.Call<AndroidJavaObject>(
+                                    "getNetworkCapabilities",
+                                    network))
+                                {
+                                    if (capabilities == null)
+                                        continue;
 
-                            // TRANSPORT_WIFI = 1
-                            return capabilities.Call<bool>(
-                                "hasTransport",
-                                1
-                            );
+                                    // TRANSPORT_WIFI = 1
+                                    if (capabilities.Call<bool>(
+                                        "hasTransport",
+                                        1))
+                                    {
+                                        return true;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -175,10 +186,11 @@ public class WifiStartPanelController : MonoBehaviour
             Debug.LogError(
                 "Ошибка проверки Wi-Fi: " + exception.Message
             );
-
-            return false;
         }
+
+        return false;
     }
+
 
     private string GetWifiSSID()
     {
