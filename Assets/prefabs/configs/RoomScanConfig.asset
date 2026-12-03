@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 503611c1ba31a6378a8a17d3588737d8, type: 3}
+  m_Name: RoomScanConfig
+  m_EditorClassIdentifier: Assembly-CSharp::RoomScanConfig
+  floorInstruction: scan floor
+  wallInstruction: scan walls
+  furnitureInstruction: scan furniture
+  floorProgressFormat: 'floor: {0}'
+  wallProgressFormat: 'walls: {0} / {1}'
+  furnitureProgressFormat: furniture scanning
+  finishPlaneScanButtonLabel: scan done
+  confirmFloorButton: floor done
+  confirmWallButton: wall done
+  finishWallsButton: continue
+  finishFurnitureButton: furniture done
+  minimumWalls: 4
+  parallelPlaneAngleTolerance: 5
+  parallelPlaneDistanceTolerance: 0.15
