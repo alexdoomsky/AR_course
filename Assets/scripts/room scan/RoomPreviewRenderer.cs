@@ -1,5 +1,7 @@
 
 using System.Collections.Generic;
+using System.Globalization;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -20,24 +22,75 @@ public class RoomPreviewRenderer : Graphic
     [Min(0f)]
     [SerializeField] private float padding = 20f;
 
+    [Header("Measurements")]
+    [SerializeField] private TMP_FontAsset labelFontAsset;
+
+    [SerializeField] private Color measurementTextColor = Color.white;
+
+    [Min(1f)]
+    [SerializeField] private float wallLabelFontSize = 14f;
+
+    [Min(1f)]
+    [SerializeField] private float areaLabelFontSize = 17f;
+
+    [Min(0f)]
+    [SerializeField] private float wallLabelOffset = 14f;
+
+    [SerializeField] private Vector2 wallLabelSize =
+    new Vector2(90f, 28f);
+
+    [SerializeField] private Vector2 areaLabelSize =
+    new Vector2(130f, 34f);
+
     private readonly List<Vector2> sourceVertices = new();
     private readonly List<Vector2> displayVertices = new();
 
+    private readonly List<TextMeshProUGUI> wallLengthLabels = new();
+
     private Vector2 baselineDirection;
 
+    private TextMeshProUGUI areaLabel;
+
+    private float sourceArea;
+
     private bool hasPolygon;
+    private bool warnedMissingFont;
 
     public bool HasPolygon => hasPolygon;
 
+    public void SetPolygon(RoomPolygon polygon)
+    {
+        if (polygon == null || !polygon.IsValid)
+        {
+            ClearPolygon();
+            return;
+        }
+
+        SetPolygon(
+            polygon.vertices,
+            polygon.firstWallDirection,
+            polygon.Area
+        );
+    }
+
     /// <summary>
-    /// Передаёт геометрию комнаты для отображения.
-    /// vertices — вершины полигона в локальных координатах пола.
-    /// direction — направление первой отсканированной стены
-    /// в тех же координатах.
+    /// Оставлено для совместимости с предыдущими вызовами.
     /// </summary>
     public void SetPolygon(
         IReadOnlyList<Vector2> vertices,
         Vector2 direction)
+    {
+        SetPolygon(
+            vertices,
+            direction,
+            CalculateArea(vertices)
+        );
+    }
+
+    private void SetPolygon(
+        IReadOnlyList<Vector2> vertices,
+        Vector2 direction,
+        float area)
     {
         sourceVertices.Clear();
         displayVertices.Clear();
@@ -46,6 +99,7 @@ public class RoomPreviewRenderer : Graphic
 
         if (vertices == null || vertices.Count < 3)
         {
+            HideMeasurementLabels();
             SetVerticesDirty();
             return;
         }
@@ -57,6 +111,7 @@ public class RoomPreviewRenderer : Graphic
                 this
             );
 
+            HideMeasurementLabels();
             SetVerticesDirty();
             return;
         }
@@ -65,7 +120,7 @@ public class RoomPreviewRenderer : Graphic
             sourceVertices.Add(vertex);
 
         // Удаляем повторяющуюся последнюю вершину,
-        // если полигон передан с явно замкнутым контуром.
+        // если контур передан явно замкнутым.
         if (sourceVertices.Count > 3 &&
             Vector2.Distance(
                 sourceVertices[0],
@@ -77,13 +132,22 @@ public class RoomPreviewRenderer : Graphic
 
         if (sourceVertices.Count < 3)
         {
+            HideMeasurementLabels();
             SetVerticesDirty();
             return;
         }
 
         baselineDirection = direction.normalized;
+        sourceArea = area;
 
         hasPolygon = true;
+
+        EnsureWallLabelCount();
+
+        UpdateWallLabelTexts();
+
+        if (areaLabel != null)
+            areaLabel.gameObject.SetActive(true);
 
         SetVerticesDirty();
     }
@@ -93,7 +157,10 @@ public class RoomPreviewRenderer : Graphic
         sourceVertices.Clear();
         displayVertices.Clear();
 
+        sourceArea = 0f;
         hasPolygon = false;
+
+        HideMeasurementLabels();
 
         SetVerticesDirty();
     }
@@ -114,6 +181,8 @@ public class RoomPreviewRenderer : Graphic
         if (displayVertices.Count < 3)
             return;
 
+        UpdateMeasurementLabelPositions();
+
         List<int> triangles = Triangulate(displayVertices);
 
         if (triangles.Count < 3)
@@ -121,6 +190,13 @@ public class RoomPreviewRenderer : Graphic
 
         DrawFill(vh, triangles);
         DrawOutline(vh);
+    }
+
+    protected override void OnRectTransformDimensionsChange()
+    {
+        base.OnRectTransformDimensionsChange();
+
+        SetVerticesDirty();
     }
 
     private void PrepareDisplayVertices()
@@ -182,8 +258,6 @@ public class RoomPreviewRenderer : Graphic
             return;
         }
 
-        // Единый масштаб по обеим осям:
-        // пропорции комнаты не искажаются.
         float scale = Mathf.Min(
             availableWidth / boundsSize.x,
             availableHeight / boundsSize.y
@@ -198,6 +272,274 @@ public class RoomPreviewRenderer : Graphic
             + rectCenter;
         }
     }
+
+    // ==================================================
+    // MEASUREMENT LABELS
+    // ==================================================
+
+    private void EnsureWallLabelCount()
+    {
+        while (wallLengthLabels.Count < sourceVertices.Count)
+        {
+            int index = wallLengthLabels.Count;
+
+            TextMeshProUGUI label = CreateLabel(
+                $"WallLength_{index}",
+                wallLabelFontSize,
+                wallLabelSize
+            );
+
+            wallLengthLabels.Add(label);
+        }
+
+        while (wallLengthLabels.Count > sourceVertices.Count)
+        {
+            int lastIndex = wallLengthLabels.Count - 1;
+
+            TextMeshProUGUI label = wallLengthLabels[lastIndex];
+
+            if (label != null)
+                Destroy(label.gameObject);
+
+            wallLengthLabels.RemoveAt(lastIndex);
+        }
+
+        if (areaLabel == null)
+        {
+            areaLabel = CreateLabel(
+                "RoomArea",
+                areaLabelFontSize,
+                areaLabelSize
+            );
+        }
+    }
+
+    private TextMeshProUGUI CreateLabel(
+        string objectName,
+        float fontSize,
+        Vector2 size)
+    {
+        GameObject labelObject = new GameObject(
+            objectName,
+            typeof(RectTransform),
+                                                typeof(CanvasRenderer),
+                                                typeof(TextMeshProUGUI)
+        );
+
+        labelObject.transform.SetParent(transform, false);
+
+        RectTransform labelRect =
+        labelObject.GetComponent<RectTransform>();
+
+        labelRect.anchorMin = new Vector2(0.5f, 0.5f);
+        labelRect.anchorMax = new Vector2(0.5f, 0.5f);
+        labelRect.pivot = new Vector2(0.5f, 0.5f);
+        labelRect.sizeDelta = size;
+
+        TextMeshProUGUI label =
+        labelObject.GetComponent<TextMeshProUGUI>();
+
+        TMP_FontAsset font = labelFontAsset != null
+        ? labelFontAsset
+        : TMP_Settings.defaultFontAsset;
+
+        if (font != null)
+        {
+            label.font = font;
+        }
+        else if (!warnedMissingFont)
+        {
+            Debug.LogWarning(
+                "RoomPreviewRenderer: TMP font asset is missing. Assign a font asset or configure TMP default font.",
+                this
+            );
+
+            warnedMissingFont = true;
+        }
+
+        label.fontSize = fontSize;
+        label.color = measurementTextColor;
+        label.fontStyle = FontStyles.Bold;
+        label.alignment = TextAlignmentOptions.Center;
+
+        label.enableAutoSizing = true;
+        label.fontSizeMin = fontSize * 0.65f;
+        label.fontSizeMax = fontSize;
+
+        label.enableWordWrapping = false;
+        label.overflowMode = TextOverflowModes.Overflow;
+
+        label.raycastTarget = false;
+        label.maskable = true;
+
+        label.text = string.Empty;
+
+        return label;
+    }
+
+    private void UpdateWallLabelTexts()
+    {
+        for (int i = 0; i < wallLengthLabels.Count; i++)
+        {
+            if (wallLengthLabels[i] == null)
+                continue;
+
+            float length = Vector2.Distance(
+                sourceVertices[i],
+                sourceVertices[(i + 1) % sourceVertices.Count]
+            );
+
+            wallLengthLabels[i].text =
+            $"{FormatMeasurement(length)} м";
+
+            wallLengthLabels[i].gameObject.SetActive(true);
+        }
+
+        if (areaLabel != null)
+        {
+            areaLabel.text =
+            $"{FormatMeasurement(sourceArea)} м²";
+
+            areaLabel.gameObject.SetActive(true);
+        }
+    }
+
+    private void UpdateMeasurementLabelPositions()
+    {
+        if (displayVertices.Count != wallLengthLabels.Count)
+            return;
+
+        float orientation = Mathf.Sign(
+            SignedArea(displayVertices)
+        );
+
+        for (int i = 0; i < displayVertices.Count; i++)
+        {
+            Vector2 start = displayVertices[i];
+            Vector2 end = displayVertices[
+                (i + 1) % displayVertices.Count
+            ];
+
+            Vector2 edge = end - start;
+
+            if (edge.sqrMagnitude < 0.0001f)
+                continue;
+
+            Vector2 direction = edge.normalized;
+
+            // Нормаль направлена внутрь полигона.
+            Vector2 inwardNormal = new Vector2(
+                -direction.y,
+                direction.x
+            ) * orientation;
+
+            Vector2 midpoint = (start + end) * 0.5f;
+
+            Vector2 labelPosition =
+            midpoint + inwardNormal * wallLabelOffset;
+
+            SetLabelPosition(
+                wallLengthLabels[i],
+                labelPosition,
+                wallLabelSize
+            );
+        }
+
+        Vector2 centroid = CalculateCentroid(displayVertices);
+
+        SetLabelPosition(
+            areaLabel,
+            centroid,
+            areaLabelSize
+        );
+    }
+
+    private static void SetLabelPosition(
+        TextMeshProUGUI label,
+        Vector2 position,
+        Vector2 size)
+    {
+        if (label == null)
+            return;
+
+        RectTransform labelRect = label.rectTransform;
+
+        labelRect.anchoredPosition = position;
+        labelRect.sizeDelta = size;
+    }
+
+    private void HideMeasurementLabels()
+    {
+        foreach (TextMeshProUGUI label in wallLengthLabels)
+        {
+            if (label != null)
+                label.gameObject.SetActive(false);
+        }
+
+        if (areaLabel != null)
+            areaLabel.gameObject.SetActive(false);
+    }
+
+    private static Vector2 CalculateCentroid(
+        IReadOnlyList<Vector2> polygon)
+    {
+        float crossSum = 0f;
+        Vector2 centroid = Vector2.zero;
+
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            Vector2 a = polygon[i];
+            Vector2 b = polygon[(i + 1) % polygon.Count];
+
+            float cross = Cross(a, b);
+
+            crossSum += cross;
+            centroid += (a + b) * cross;
+        }
+
+        if (Mathf.Abs(crossSum) < 0.0001f)
+        {
+            Vector2 average = Vector2.zero;
+
+            foreach (Vector2 point in polygon)
+                average += point;
+
+            return average / polygon.Count;
+        }
+
+        return centroid / (3f * crossSum);
+    }
+
+    private static float CalculateArea(
+        IReadOnlyList<Vector2> polygon)
+    {
+        if (polygon == null || polygon.Count < 3)
+            return 0f;
+
+        float area = 0f;
+
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            Vector2 a = polygon[i];
+            Vector2 b = polygon[(i + 1) % polygon.Count];
+
+            area += a.x * b.y - b.x * a.y;
+        }
+
+        return Mathf.Abs(area) * 0.5f;
+    }
+
+    private static string FormatMeasurement(float value)
+    {
+        return value.ToString(
+            "0.##",
+            CultureInfo.InvariantCulture
+        );
+    }
+
+    // ==================================================
+    // MESH
+    // ==================================================
 
     private void DrawFill(
         VertexHelper vh,
@@ -296,8 +638,10 @@ public class RoomPreviewRenderer : Graphic
         vh.AddVert(vertex);
     }
 
-    // Ear Clipping: триангуляция простого полигона,
-    // в том числе вогнутого.
+    // ==================================================
+    // TRIANGULATION
+    // ==================================================
+
     private static List<int> Triangulate(
         List<Vector2> polygon)
     {
@@ -313,7 +657,6 @@ public class RoomPreviewRenderer : Graphic
         if (Mathf.Abs(area) < 0.0001f)
             return triangles;
 
-        // Знак площади определяет направление обхода.
         float orientation = Mathf.Sign(area);
 
         List<int> remaining = new();
@@ -345,7 +688,6 @@ public class RoomPreviewRenderer : Graphic
 
                 float cross = Cross(b - a, c - b);
 
-                // Вершина должна быть выпуклой.
                 if (cross * orientation <= 0.0001f)
                     continue;
 
@@ -405,7 +747,8 @@ public class RoomPreviewRenderer : Graphic
         return triangles;
     }
 
-    private static float SignedArea(List<Vector2> polygon)
+    private static float SignedArea(
+        IReadOnlyList<Vector2> polygon)
     {
         float area = 0f;
 

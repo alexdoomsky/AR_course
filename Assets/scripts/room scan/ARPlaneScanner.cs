@@ -16,7 +16,9 @@ public class ARPlaneScanner : MonoBehaviour
     private readonly HashSet<string> baselinePlaneIds = new();
     private readonly HashSet<string> hiddenPlaneIds = new();
 
-    private RoomScanStage currentStage;
+    private RoomPlaneScanMode currentMode =
+    RoomPlaneScanMode.None;
+
     private bool isCollecting;
 
     private void Awake()
@@ -29,21 +31,33 @@ public class ARPlaneScanner : MonoBehaviour
 
         if (planeManager == null)
         {
-            Debug.LogError("ARPlaneManager is not assigned or found!", this);
+            Debug.LogError(
+                "ARPlaneManager is not assigned or found!",
+                this
+            );
+
             enabled = false;
             return;
         }
 
         if (scanController == null)
         {
-            Debug.LogError("RoomScanController is not assigned!", this);
+            Debug.LogError(
+                "RoomScanController is not assigned!",
+                this
+            );
+
             enabled = false;
             return;
         }
 
         if (config == null)
         {
-            Debug.LogError("RoomScanConfig is not assigned!", this);
+            Debug.LogError(
+                "RoomScanConfig is not assigned!",
+                this
+            );
+
             enabled = false;
             return;
         }
@@ -64,14 +78,14 @@ public class ARPlaneScanner : MonoBehaviour
         if (scanController == null)
             return;
 
+        scanController.StateChanged += OnStateChanged;
         scanController.ScanFinishRequested += OnScanFinishRequested;
-        scanController.StageChanged += OnStageChanged;
     }
 
     private void Start()
     {
         if (scanController != null)
-            OnStageChanged(scanController.CurrentStage);
+            OnStateChanged(scanController.CurrentState);
     }
 
     private void Update()
@@ -83,82 +97,133 @@ public class ARPlaneScanner : MonoBehaviour
     {
         if (scanController != null)
         {
+            scanController.StateChanged -= OnStateChanged;
             scanController.ScanFinishRequested -= OnScanFinishRequested;
-            scanController.StageChanged -= OnStageChanged;
         }
 
-        if (planeManager != null)
-            planeManager.requestedDetectionMode = PlaneDetectionMode.None;
-
-        isCollecting = false;
+        StopCollecting();
     }
 
-    private void OnStageChanged(RoomScanStage stage)
-    {
-        currentStage = stage;
+    // ==================================================
+    // STATE MANAGEMENT
+    // ==================================================
 
-        isCollecting =
-        stage == RoomScanStage.FloorScanning ||
-        stage == RoomScanStage.WallScanning;
+    private void OnStateChanged(RoomScanState state)
+    {
+        switch (state)
+        {
+            case RoomScanState.FloorScanning:
+                StartCollecting(RoomPlaneScanMode.Floor);
+                break;
+
+            case RoomScanState.WallScanning:
+                StartCollecting(RoomPlaneScanMode.Wall);
+                break;
+
+            case RoomScanState.FloorScanWaiting:
+            case RoomScanState.WallScanWaiting:
+                // Не выключаем сбор.
+                // Контроллер уже запросил завершение,
+                // но результат ещё не обработан.
+                break;
+
+            default:
+                StopCollecting();
+                HideAllTrackableRenderers();
+                break;
+        }
+    }
+
+    private void StartCollecting(RoomPlaneScanMode mode)
+    {
+        if (mode == RoomPlaneScanMode.None)
+            return;
+
+        currentMode = mode;
+        isCollecting = true;
 
         baselinePlaneIds.Clear();
-
-        if (!isCollecting)
-        {
-            planeManager.requestedDetectionMode = PlaneDetectionMode.None;
-            HideAllTrackableRenderers();
-            return;
-        }
 
         foreach (ARPlane plane in planeManager.trackables)
         {
             if (plane == null)
                 continue;
 
-            baselinePlaneIds.Add(plane.trackableId.ToString());
+            baselinePlaneIds.Add(
+                plane.trackableId.ToString()
+            );
+
             HideTrackableRenderers(plane);
         }
 
-        switch (stage)
+        switch (mode)
         {
-            case RoomScanStage.FloorScanning:
+            case RoomPlaneScanMode.Floor:
                 planeManager.requestedDetectionMode =
                 PlaneDetectionMode.Horizontal;
                 break;
 
-            case RoomScanStage.WallScanning:
+            case RoomPlaneScanMode.Wall:
                 planeManager.requestedDetectionMode =
                 PlaneDetectionMode.Vertical;
                 break;
         }
     }
 
-    private void OnScanFinishRequested(RoomScanStage requestedStage)
+    private void StopCollecting()
+    {
+        isCollecting = false;
+        currentMode = RoomPlaneScanMode.None;
+
+        if (planeManager != null)
+        {
+            planeManager.requestedDetectionMode =
+            PlaneDetectionMode.None;
+        }
+    }
+
+    // ==================================================
+    // SCAN FINISH
+    // ==================================================
+
+    private void OnScanFinishRequested(
+        RoomScanStage requestedStage)
     {
         if (!isCollecting)
             return;
 
-        if (requestedStage != currentStage)
+        bool requestMatchesMode =
+        (requestedStage == RoomScanStage.FloorScanning &&
+        currentMode == RoomPlaneScanMode.Floor)
+        ||
+        (requestedStage == RoomScanStage.WallScanning &&
+        currentMode == RoomPlaneScanMode.Wall);
+
+        if (!requestMatchesMode)
         {
             Debug.LogWarning(
-                "Scan finish request does not match the current stage.",
+                "Scan finish request does not match the current scan mode.",
                 this
             );
 
             return;
         }
 
-        isCollecting = false;
+        List<PlaneSnapshot> candidates =
+        CollectPlaneSnapshots();
 
-        List<PlaneSnapshot> candidates = CollectPlaneSnapshots();
         candidates = FilterDuplicatePlanes(candidates);
 
-        planeManager.requestedDetectionMode = PlaneDetectionMode.None;
+        StopCollecting();
 
         HideAllTrackableRenderers();
 
         scanController.BeginPlaneSelection(candidates);
     }
+
+    // ==================================================
+    // PLANE COLLECTION
+    // ==================================================
 
     private List<PlaneSnapshot> CollectPlaneSnapshots()
     {
@@ -193,13 +258,15 @@ public class ARPlaneScanner : MonoBehaviour
 
     private bool IsSuitableAlignment(ARPlane plane)
     {
-        switch (currentStage)
+        switch (currentMode)
         {
-            case RoomScanStage.FloorScanning:
-                return plane.alignment == PlaneAlignment.HorizontalUp;
+            case RoomPlaneScanMode.Floor:
+                return plane.alignment ==
+                PlaneAlignment.HorizontalUp;
 
-            case RoomScanStage.WallScanning:
-                return plane.alignment == PlaneAlignment.Vertical;
+            case RoomPlaneScanMode.Wall:
+                return plane.alignment ==
+                PlaneAlignment.Vertical;
 
             default:
                 return false;
@@ -219,13 +286,20 @@ public class ARPlaneScanner : MonoBehaviour
         );
     }
 
+    // ==================================================
+    // DUPLICATE FILTERING
+    // ==================================================
+
     private List<PlaneSnapshot> FilterDuplicatePlanes(
         List<PlaneSnapshot> candidates)
     {
         List<PlaneSnapshot> filtered = new();
 
-        float angleTolerance = config.parallelPlaneAngleTolerance;
-        float distanceTolerance = config.parallelPlaneDistanceTolerance;
+        float angleTolerance =
+        config.parallelPlaneAngleTolerance;
+
+        float distanceTolerance =
+        config.parallelPlaneDistanceTolerance;
 
         foreach (PlaneSnapshot candidate in candidates)
         {
@@ -257,7 +331,11 @@ public class ARPlaneScanner : MonoBehaviour
         float angleTolerance,
         float distanceTolerance)
     {
-        float angle = Vector3.Angle(first.normal, second.normal);
+        float angle = Vector3.Angle(
+            first.normal,
+            second.normal
+        );
+
         angle = Mathf.Min(angle, 180f - angle);
 
         if (angle > angleTolerance)
@@ -273,8 +351,15 @@ public class ARPlaneScanner : MonoBehaviour
         return distance <= distanceTolerance;
     }
 
+    // ==================================================
+    // RENDERER VISIBILITY
+    // ==================================================
+
     private void HideAllTrackableRenderers()
     {
+        if (planeManager == null)
+            return;
+
         foreach (ARPlane plane in planeManager.trackables)
         {
             if (plane == null)
@@ -286,6 +371,7 @@ public class ARPlaneScanner : MonoBehaviour
                 continue;
 
             HideTrackableRenderers(plane);
+
             hiddenPlaneIds.Add(id);
         }
     }

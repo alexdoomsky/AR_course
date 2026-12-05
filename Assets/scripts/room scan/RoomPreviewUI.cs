@@ -1,5 +1,7 @@
 
 using System;
+using System.Globalization;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -15,6 +17,9 @@ public class RoomPreviewUI : MonoBehaviour
     [SerializeField] private RoomPreviewRenderer fullscreenRenderer;
     [SerializeField] private Button backButton;
     [SerializeField] private Button confirmButton;
+
+    [Header("Geometry Info")]
+    [SerializeField] private TMP_Text perimeterText;
 
     private bool isPreviewAvailable;
     private bool isFullscreen;
@@ -39,6 +44,8 @@ public class RoomPreviewUI : MonoBehaviour
 
         SetPreviewAvailable(false);
         SetConfirmationVisible(false);
+
+        UpdatePerimeterText(0f);
     }
 
     private void OnDestroy()
@@ -62,20 +69,12 @@ public class RoomPreviewUI : MonoBehaviour
         }
 
         if (miniRenderer != null)
-        {
-            miniRenderer.SetPolygon(
-                polygon.vertices,
-                polygon.firstWallDirection
-            );
-        }
+            miniRenderer.SetPolygon(polygon);
 
         if (fullscreenRenderer != null)
-        {
-            fullscreenRenderer.SetPolygon(
-                polygon.vertices,
-                polygon.firstWallDirection
-            );
-        }
+            fullscreenRenderer.SetPolygon(polygon);
+
+        UpdatePerimeterText(polygon.Perimeter);
 
         SetPreviewAvailable(true);
     }
@@ -87,6 +86,8 @@ public class RoomPreviewUI : MonoBehaviour
 
         if (fullscreenRenderer != null)
             fullscreenRenderer.ClearPolygon();
+
+        UpdatePerimeterText(0f);
 
         SetPreviewAvailable(false);
     }
@@ -140,6 +141,16 @@ public class RoomPreviewUI : MonoBehaviour
             return;
 
         Confirmed?.Invoke();
+    }
+
+    private void UpdatePerimeterText(float perimeter)
+    {
+        if (perimeterText == null)
+            return;
+
+        perimeterText.text = perimeter > 0f
+        ? $" Perimeter: {perimeter.ToString("0.##", CultureInfo.InvariantCulture)} м"
+        : string.Empty;
     }
 
     private void UpdateVisibility()
