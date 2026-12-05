@@ -76,6 +76,10 @@ public class RoomScanController : MonoBehaviour
     [SerializeField] private RoomPreviewUI roomPreviewInstance;
     [SerializeField] private TMP_Text roomGeometryErrorText;
 
+    [Header("Signal Measurement")]
+    [SerializeField, Range(1, 100)]
+    private int measurementCompletionThreshold = 80;
+
     private readonly List<Button> spawnedPlaneOptionButtons = new();
 
     private RoomScanData scanData = new();
@@ -93,6 +97,14 @@ public class RoomScanController : MonoBehaviour
     private RoomPolygon currentPolygon;
 
     private bool measurementPointsGenerated;
+
+    private int measuredPointCount;
+    private int totalMeasurementPointCount;
+
+    private bool CanCompleteSignalMeasuring =>
+    totalMeasurementPointCount > 0 &&
+    measuredPointCount * 100f / totalMeasurementPointCount >=
+    measurementCompletionThreshold;
 
     public RoomScanState CurrentState => currentState;
 
@@ -306,6 +318,10 @@ public class RoomScanController : MonoBehaviour
 
             case RoomScanState.RoomPreviewConfirmation:
                 OpenRoomPreview();
+                break;
+
+            case RoomScanState.SignalMeasuring:
+                ResetSignalMeasurementProgress();
                 break;
         }
     }
@@ -641,6 +657,8 @@ public class RoomScanController : MonoBehaviour
 
             measurementPointsGenerated = false;
 
+            ResetSignalMeasurementProgress();
+
             if (measurementPointGenerator != null)
                 measurementPointGenerator.ClearMarkers();
         }
@@ -692,8 +710,6 @@ public class RoomScanController : MonoBehaviour
 
             SelectedPlaneChanged?.Invoke(selectedPlane);
 
-            // Принудительный повторный вход нужен,
-            // чтобы ARPlaneScanner обновил baseline.
             TransitionTo(
                 RoomScanState.WallScanning,
                 true
@@ -759,6 +775,8 @@ public class RoomScanController : MonoBehaviour
         currentPolygon = polygon;
 
         measurementPointsGenerated = false;
+
+        ResetSignalMeasurementProgress();
 
         if (measurementPointGenerator != null)
             measurementPointGenerator.ClearMarkers();
@@ -920,10 +938,46 @@ public class RoomScanController : MonoBehaviour
     // SIGNAL MEASUREMENT
     // ==================================================
 
+    private void ResetSignalMeasurementProgress()
+    {
+        measuredPointCount = 0;
+
+        totalMeasurementPointCount =
+        measurementPointGenerator != null
+        ? measurementPointGenerator.GeneratedMarkerCount
+        : 0;
+    }
+
+    public void UpdateSignalMeasurementProgress(
+        int measuredCount,
+        int totalCount,
+        int completionThreshold)
+    {
+        measuredPointCount = Mathf.Max(0, measuredCount);
+        totalMeasurementPointCount = Mathf.Max(0, totalCount);
+
+        measurementCompletionThreshold =
+        Mathf.Clamp(completionThreshold, 1, 100);
+
+        UpdateUI();
+    }
+
     public void CompleteSignalMeasuring()
     {
         if (currentState != RoomScanState.SignalMeasuring)
             return;
+
+        if (!CanCompleteSignalMeasuring)
+        {
+            Debug.LogWarning(
+                $"Measurement completion threshold not reached: " +
+                $"{measuredPointCount}/{totalMeasurementPointCount}. " +
+                $"Required: {measurementCompletionThreshold}%.",
+                this
+            );
+
+            return;
+        }
 
         ContinueAfterSignalMeasuring();
     }
@@ -1170,7 +1224,15 @@ public class RoomScanController : MonoBehaviour
                 ),
 
                 RoomScanState.SignalMeasuring =>
-                config.signalMeasuringProgressFormat,
+                totalMeasurementPointCount > 0
+                ? string.Format(
+                    "Измерено: {0} / {1} ({2:F1}%)",
+                                measuredPointCount,
+                                totalMeasurementPointCount,
+                                measuredPointCount * 100f /
+                                totalMeasurementPointCount
+                )
+                : config.signalMeasuringProgressFormat,
 
                 _ => string.Empty
             };
@@ -1235,11 +1297,14 @@ public class RoomScanController : MonoBehaviour
             bool canCompleteWorkflow =
             currentState == RoomScanState.FurnitureScanning ||
             currentState == RoomScanState.MeasurementPointPreview ||
-            currentState == RoomScanState.SignalMeasuring ||
+            (currentState == RoomScanState.SignalMeasuring &&
+            CanCompleteSignalMeasuring) ||
             currentState == RoomScanState.HeatmapPreview;
 
             primaryButton.interactable =
-            canFinishScan || canConfirmPlane || canCompleteWorkflow;
+            canFinishScan ||
+            canConfirmPlane ||
+            canCompleteWorkflow;
         }
 
         if (backButton != null)
