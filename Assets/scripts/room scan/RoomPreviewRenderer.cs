@@ -1,9 +1,28 @@
-
 using System.Collections.Generic;
 using System.Globalization;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+
+/// <summary>Точка-маркер на плане комнаты (координаты в системе полигона = пол, x/z).</summary>
+public struct PreviewMarkerDot
+{
+    public Vector2 position;
+    public Color color;
+}
+
+/// <summary>
+/// Сетка тепловой карты для плана: ячейки в системе координат полигона.
+/// Ячейки вне комнаты имеют alpha = 0.
+/// </summary>
+public sealed class PreviewHeatmapGrid
+{
+    public Vector2 origin;
+    public Vector2 cellSize;
+    public int resX;
+    public int resZ;
+    public Color[] colors;
+}
 
 [RequireComponent(typeof(RectTransform))]
 public class RoomPreviewRenderer : Graphic
@@ -21,6 +40,19 @@ public class RoomPreviewRenderer : Graphic
     [Header("Layout")]
     [Min(0f)]
     [SerializeField] private float padding = 20f;
+
+    [Header("Overlay (маркеры и тепловая карта)")]
+    [Tooltip("Выключи для миникарты: подписи стен и площади там только мешают.")]
+    [SerializeField] private bool showMeasurementLabels = true;
+
+    [Min(1f)]
+    [SerializeField] private float markerRadius = 5f;
+
+    [SerializeField] private Color markerOutlineColor =
+    new Color(0f, 0f, 0f, 0.85f);
+
+    [Range(0f, 1f)]
+    [SerializeField] private float heatmapOpacity = 0.85f;
 
     [Header("Measurements")]
     [SerializeField] private TMP_FontAsset labelFontAsset;
@@ -46,6 +78,16 @@ public class RoomPreviewRenderer : Graphic
     private readonly List<Vector2> displayVertices = new();
 
     private readonly List<TextMeshProUGUI> wallLengthLabels = new();
+
+    private readonly List<PreviewMarkerDot> markerDots = new();
+    private PreviewHeatmapGrid heatmapGrid;
+
+    // Параметры преобразования "координаты комнаты -> координаты на экране".
+    private float transformCos = 1f;
+    private float transformSin;
+    private float transformScale = 1f;
+    private Vector2 transformBoundsCenter;
+    private Vector2 transformRectCenter;
 
     private Vector2 baselineDirection;
 
@@ -149,6 +191,50 @@ public class RoomPreviewRenderer : Graphic
         if (areaLabel != null)
             areaLabel.gameObject.SetActive(true);
 
+        if (!showMeasurementLabels)
+            HideMeasurementLabels();
+
+        SetVerticesDirty();
+    }
+
+    // ==================================================
+    // OVERLAY API
+    // ==================================================
+
+    public void SetMarkers(IReadOnlyList<PreviewMarkerDot> dots)
+    {
+        markerDots.Clear();
+
+        if (dots != null)
+        {
+            for (int i = 0; i < dots.Count; i++)
+                markerDots.Add(dots[i]);
+        }
+
+        SetVerticesDirty();
+    }
+
+    public void ClearMarkers()
+    {
+        if (markerDots.Count == 0)
+            return;
+
+        markerDots.Clear();
+        SetVerticesDirty();
+    }
+
+    public void SetHeatmapGrid(PreviewHeatmapGrid grid)
+    {
+        heatmapGrid = grid;
+        SetVerticesDirty();
+    }
+
+    public void ClearHeatmap()
+    {
+        if (heatmapGrid == null)
+            return;
+
+        heatmapGrid = null;
         SetVerticesDirty();
     }
 
@@ -156,6 +242,9 @@ public class RoomPreviewRenderer : Graphic
     {
         sourceVertices.Clear();
         displayVertices.Clear();
+
+        markerDots.Clear();
+        heatmapGrid = null;
 
         sourceArea = 0f;
         hasPolygon = false;
@@ -189,7 +278,9 @@ public class RoomPreviewRenderer : Graphic
             return;
 
         DrawFill(vh, triangles);
+        DrawHeatmap(vh);
         DrawOutline(vh);
+        DrawMarkers(vh);
     }
 
     protected override void OnRectTransformDimensionsChange()
@@ -212,6 +303,9 @@ public class RoomPreviewRenderer : Graphic
 
         float cos = Mathf.Cos(-angle);
         float sin = Mathf.Sin(-angle);
+
+        transformCos = cos;
+        transformSin = sin;
 
         Vector2 min = new Vector2(
             float.PositiveInfinity,
@@ -264,6 +358,10 @@ public class RoomPreviewRenderer : Graphic
         );
 
         Vector2 rectCenter = rect.center;
+
+        transformScale = scale;
+        transformBoundsCenter = boundsCenter;
+        transformRectCenter = rectCenter;
 
         for (int i = 0; i < displayVertices.Count; i++)
         {
@@ -636,6 +734,130 @@ public class RoomPreviewRenderer : Graphic
         vertex.color = color;
 
         vh.AddVert(vertex);
+    }
+
+    // ==================================================
+    // OVERLAY DRAWING
+    // ==================================================
+
+    /// <summary>Преобразует точку из системы координат комнаты в координаты на экране.</summary>
+    private Vector2 SourceToDisplay(Vector2 point)
+    {
+        Vector2 rotated = new Vector2(
+            point.x * transformCos - point.y * transformSin,
+            point.x * transformSin + point.y * transformCos
+        );
+
+        return (rotated - transformBoundsCenter) * transformScale
+        + transformRectCenter;
+    }
+
+    private void DrawHeatmap(VertexHelper vh)
+    {
+        PreviewHeatmapGrid grid = heatmapGrid;
+
+        if (grid == null || grid.colors == null ||
+            grid.colors.Length < grid.resX * grid.resZ)
+        {
+            return;
+        }
+
+        for (int z = 0; z < grid.resZ; z++)
+        {
+            for (int x = 0; x < grid.resX; x++)
+            {
+                Color color = grid.colors[x + z * grid.resX];
+
+                if (color.a <= 0.001f)
+                    continue;
+
+                color.a *= heatmapOpacity;
+
+                Vector2 p0 = grid.origin + new Vector2(
+                    x * grid.cellSize.x,
+                    z * grid.cellSize.y
+                );
+
+                Vector2 p1 = p0 + new Vector2(grid.cellSize.x, 0f);
+                Vector2 p2 = p0 + grid.cellSize;
+                Vector2 p3 = p0 + new Vector2(0f, grid.cellSize.y);
+
+                AddColoredQuad(
+                    vh,
+                    SourceToDisplay(p0),
+                               SourceToDisplay(p1),
+                               SourceToDisplay(p2),
+                               SourceToDisplay(p3),
+                               color
+                );
+            }
+        }
+    }
+
+    private void DrawMarkers(VertexHelper vh)
+    {
+        for (int i = 0; i < markerDots.Count; i++)
+        {
+            Vector2 center = SourceToDisplay(markerDots[i].position);
+
+            AddDisk(vh, center, markerRadius + 1.5f, markerOutlineColor);
+            AddDisk(vh, center, markerRadius, markerDots[i].color);
+        }
+    }
+
+    private static void AddColoredQuad(
+        VertexHelper vh,
+        Vector2 a,
+        Vector2 b,
+        Vector2 c,
+        Vector2 d,
+        Color color)
+    {
+        int startIndex = vh.currentVertCount;
+
+        AddVertex(vh, a, color);
+        AddVertex(vh, b, color);
+        AddVertex(vh, c, color);
+        AddVertex(vh, d, color);
+
+        vh.AddTriangle(startIndex, startIndex + 1, startIndex + 2);
+        vh.AddTriangle(startIndex, startIndex + 2, startIndex + 3);
+    }
+
+    private static void AddDisk(
+        VertexHelper vh,
+        Vector2 center,
+        float radius,
+        Color color)
+    {
+        const int segments = 12;
+
+        int centerIndex = vh.currentVertCount;
+
+        AddVertex(vh, center, color);
+
+        for (int i = 0; i < segments; i++)
+        {
+            float angle = i * Mathf.PI * 2f / segments;
+
+            AddVertex(
+                vh,
+                center + new Vector2(
+                    Mathf.Cos(angle),
+                                     Mathf.Sin(angle)
+                ) * radius,
+                color
+            );
+        }
+
+        for (int i = 0; i < segments; i++)
+        {
+            vh.AddTriangle(
+                centerIndex,
+                centerIndex + 1 + i,
+                centerIndex + 1 + (i + 1) % segments
+            );
+        }
     }
 
     // ==================================================

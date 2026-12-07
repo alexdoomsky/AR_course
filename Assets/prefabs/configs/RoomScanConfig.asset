@@ -16,6 +16,7 @@ MonoBehaviour:
   enableMeasurementPointPreview: 1
   enableSignalMeasuring: 1
   enableHeatmapPreview: 1
+  roomShape: 1
   floorInstruction: scan floor
   wallInstruction: scan walls
   furnitureInstruction: scan furniture

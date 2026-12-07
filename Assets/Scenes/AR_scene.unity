@@ -618,6 +618,7 @@ GameObject:
   m_Component:
   - component: {fileID: 350787132}
   - component: {fileID: 350787131}
+  - component: {fileID: 350787133}
   m_Layer: 5
   m_Name: preview
   m_TagString: Untagged
@@ -656,9 +657,7 @@ RectTransform:
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 7417048705665212437}
-  - {fileID: 7251381133203107384}
+  m_Children: []
   m_Father: {fileID: 1241125715}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
@@ -666,6 +665,28 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 1080, y: 1920}
   m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &350787133
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 350787130}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5f33de27b079bef758ecf48586f6abfd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::RoomPreviewOverlay
+  scanController: {fileID: 1814692264}
+  pointGenerator: {fileID: 1814692267}
+  previewUI: {fileID: 350787131}
+  heatmap: {fileID: 1993861343}
+  refreshInterval: 0.25
+  notMeasuredColor: {r: 0.85, g: 0.85, b: 0.85, a: 1}
+  measuringColor: {r: 1, g: 0.85, b: 0.1, a: 1}
+  measuredColor: {r: 0.2, g: 0.9, b: 0.4, a: 1}
+  invalidColor: {r: 0.95, g: 0.2, b: 0.2, a: 1}
+  measuredOnHeatmapColor: {r: 1, g: 1, b: 1, a: 1}
 --- !u!1 &415580097
 GameObject:
   m_ObjectHideFlags: 0
@@ -2643,6 +2664,8 @@ RectTransform:
   - {fileID: 2014433614}
   - {fileID: 418333568}
   - {fileID: 1569115079}
+  - {fileID: 7417048705665212437}
+  - {fileID: 7251381133203107384}
   - {fileID: 350787132}
   - {fileID: 415580098}
   - {fileID: 1452509983}
@@ -4386,7 +4409,7 @@ MonoBehaviour:
   additionalWallsPanel: {fileID: 1452509982}
   additionalWallsYesButton: {fileID: 569245359}
   additionalWallsNoButton: {fileID: 840026111}
-  roomPreviewRoot: {fileID: 350787130}
+  roomPreviewRoot: {fileID: 1490910806753708556}
   roomPreviewInstance: {fileID: 350787131}
   roomGeometryErrorText: {fileID: 2014433616}
   measurementCompletionThreshold: 80
@@ -4465,7 +4488,7 @@ MonoBehaviour:
   pointGenerator: {fileID: 1814692267}
   measurementController: {fileID: 1814692270}
   arCamera: {fileID: 1954962398}
-  detectionRadius: 0.25
+  detectionRadius: 0.5
   searchInterval: 0.1
   completionThreshold: 80
 --- !u!114 &1814692270
@@ -4481,9 +4504,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WifiSignalMeasurementController
   rssiProvider: {fileID: 1814692268}
-  sampleCount: 5
-  sampleInterval: 0.2
-  minimumValidSamples: 3
+  sampleCount: 1
+  sampleInterval: 0
+  minimumValidSamples: 1
 --- !u!1 &1910770540
 GameObject:
   m_ObjectHideFlags: 0
@@ -4732,6 +4755,67 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1943960878}
   m_CullTransparentMesh: 1
+--- !u!1 &1947989727
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1947989730}
+  - component: {fileID: 1947989729}
+  - component: {fileID: 1947989728}
+  m_Layer: 0
+  m_Name: diagnostics
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1947989728
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1947989727}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4f965035ccc3d0ffcb9b7fdaec42de1b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ARCameraConfigurationDiagnostics
+  cameraManager: {fileID: 1954962396}
+  runOnStart: 1
+  startupDelay: 1
+--- !u!114 &1947989729
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1947989727}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 12a11cb278167894e807f6d9a9271db8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::AndroidCamera2Diagnostics
+  runOnStart: 1
+--- !u!4 &1947989730
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1947989727}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1954962392
 GameObject:
   m_ObjectHideFlags: 0
@@ -4747,6 +4831,7 @@ GameObject:
   - component: {fileID: 1954962395}
   - component: {fileID: 1954962394}
   - component: {fileID: 1954962399}
+  - component: {fileID: 1954962400}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -5019,6 +5104,23 @@ MonoBehaviour:
     m_VarianceClampScale: 0.9
     m_ContrastAdaptiveSharpening: 0
   m_Version: 2
+--- !u!114 &1954962400
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1954962392}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b15f82cc229284894964d2d30806969d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.XR.ARFoundation::UnityEngine.XR.ARFoundation.AROcclusionManager
+  m_HumanSegmentationStencilMode: 0
+  m_HumanSegmentationDepthMode: 0
+  m_EnvironmentDepthMode: 3
+  m_EnvironmentDepthTemporalSmoothing: 1
+  m_OcclusionPreferenceMode: 0
 --- !u!1 &1993861342
 GameObject:
   m_ObjectHideFlags: 0
@@ -5123,7 +5225,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 31321ba15b8f8eb4c954353edc038b1d, type: 2}
+  - {fileID: 2100000, guid: c802871f622fb2714814b9e49d26343d, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -5824,6 +5926,10 @@ MonoBehaviour:
   outlineColor: {r: 0.2, g: 0.75, b: 1, a: 1}
   outlineThickness: 3
   padding: 20
+  showMeasurementLabels: 0
+  markerRadius: 2
+  markerOutlineColor: {r: 0, g: 0, b: 0, a: 0.85}
+  heatmapOpacity: 0.85
   labelFontAsset: {fileID: 0}
   measurementTextColor: {r: 1, g: 1, b: 1, a: 1}
   wallLabelFontSize: 14
@@ -6128,7 +6234,7 @@ RectTransform:
   - {fileID: 3726796492426447589}
   - {fileID: 4671615686324073858}
   - {fileID: 1602412194}
-  m_Father: {fileID: 350787132}
+  m_Father: {fileID: 1241125715}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
@@ -6155,6 +6261,10 @@ MonoBehaviour:
   outlineColor: {r: 0.2, g: 0.75, b: 1, a: 1}
   outlineThickness: 3
   padding: 20
+  showMeasurementLabels: 1
+  markerRadius: 5
+  markerOutlineColor: {r: 0, g: 0, b: 0, a: 0.85}
+  heatmapOpacity: 0.85
   labelFontAsset: {fileID: 0}
   measurementTextColor: {r: 1, g: 1, b: 1, a: 1}
   wallLabelFontSize: 28
@@ -6197,7 +6307,7 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 2858285984483981619}
-  m_Father: {fileID: 350787132}
+  m_Father: {fileID: 1241125715}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 1, y: 1}
   m_AnchorMax: {x: 1, y: 1}
@@ -6326,3 +6436,4 @@ SceneRoots:
   - {fileID: 603542429}
   - {fileID: 570609850}
   - {fileID: 1993861346}
+  - {fileID: 1947989730}

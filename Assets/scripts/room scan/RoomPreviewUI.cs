@@ -1,5 +1,5 @@
-
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using TMPro;
 using UnityEngine;
@@ -77,6 +77,46 @@ public class RoomPreviewUI : MonoBehaviour
         UpdatePerimeterText(polygon.Perimeter);
 
         SetPreviewAvailable(true);
+    }
+
+    // ==================================================
+    // OVERLAY (маркеры и тепловая карта на плане)
+    // ==================================================
+
+    public void SetMarkers(IReadOnlyList<PreviewMarkerDot> dots)
+    {
+        if (miniRenderer != null)
+            miniRenderer.SetMarkers(dots);
+
+        if (fullscreenRenderer != null)
+            fullscreenRenderer.SetMarkers(dots);
+    }
+
+    public void ClearMarkers()
+    {
+        if (miniRenderer != null)
+            miniRenderer.ClearMarkers();
+
+        if (fullscreenRenderer != null)
+            fullscreenRenderer.ClearMarkers();
+    }
+
+    public void SetHeatmapGrid(PreviewHeatmapGrid grid)
+    {
+        if (miniRenderer != null)
+            miniRenderer.SetHeatmapGrid(grid);
+
+        if (fullscreenRenderer != null)
+            fullscreenRenderer.SetHeatmapGrid(grid);
+    }
+
+    public void ClearHeatmap()
+    {
+        if (miniRenderer != null)
+            miniRenderer.ClearHeatmap();
+
+        if (fullscreenRenderer != null)
+            fullscreenRenderer.ClearHeatmap();
     }
 
     public void ClearPolygon()

@@ -95,6 +95,11 @@ public class WifiHeatmapVolume : MonoBehaviour
     public float VolumeHeight => volumeHeight;
     public bool SliceMode => sliceMode;
 
+    /// <summary>
+    /// Горизонтальный срез карты для плана комнаты (миникарта). null, пока карта не построена.
+    /// </summary>
+    public PreviewHeatmapGrid PreviewGrid { get; private set; }
+
     /// <summary>Ошибки leave-one-out: убираем замер, предсказываем его по остальным.</summary>
     public float LooMae { get; private set; } = float.NaN;
     public float LooRmse { get; private set; } = float.NaN;
@@ -174,6 +179,7 @@ public class WifiHeatmapVolume : MonoBehaviour
         else
         {
             StopBuild();
+            PreviewGrid = null;
             SetVisible(false);
         }
     }
@@ -185,6 +191,8 @@ public class WifiHeatmapVolume : MonoBehaviour
     public void Rebuild()
     {
         StopBuild();
+
+        PreviewGrid = null;
         buildRoutine = StartCoroutine(BuildRoutine());
     }
 
@@ -413,6 +421,17 @@ public class WifiHeatmapVolume : MonoBehaviour
             }
         }
 
+        // ---------- Срез для плана комнаты ----------
+        PreviewGrid = BuildPreviewGrid(
+            data,
+            resX,
+            resY,
+            resZ,
+            new Vector2(minX, minZ),
+                                       size,
+                                       insideColumn
+        );
+
         // ---------- Оценка точности ----------
         ComputeLeaveOneOut();
 
@@ -476,6 +495,64 @@ public class WifiHeatmapVolume : MonoBehaviour
         buildRoutine = null;
 
         Rebuilt?.Invoke();
+    }
+
+    private PreviewHeatmapGrid BuildPreviewGrid(
+        byte[] data,
+        int resX,
+        int resY,
+        int resZ,
+        Vector2 origin,
+        Vector3 size,
+        bool[] insideColumn)
+    {
+        // Берём слой на средней высоте замеров.
+        float meanY = 0f;
+
+        for (int i = 0; i < sampleCount; i++)
+            meanY += samplePos[i].y;
+
+        meanY /= Mathf.Max(1, sampleCount);
+
+        int layer = flatMode
+        ? 0
+        : Mathf.Clamp(
+            Mathf.FloorToInt(meanY / size.y * resY),
+                      0,
+                      resY - 1
+        );
+
+        Color[] colors = new Color[resX * resZ];
+
+        for (int z = 0; z < resZ; z++)
+        {
+            for (int x = 0; x < resX; x++)
+            {
+                int column = x + z * resX;
+
+                if (!insideColumn[column])
+                {
+                    colors[column] = Color.clear;
+                    continue;
+                }
+
+                int index = (x + layer * resX + z * resX * resY) * 4;
+
+                Color color = gradient.Evaluate(data[index] / 255f);
+                color.a = 1f;
+
+                colors[column] = color;
+            }
+        }
+
+        return new PreviewHeatmapGrid
+        {
+            origin = origin,
+            cellSize = new Vector2(size.x / resX, size.z / resZ),
+            resX = resX,
+            resZ = resZ,
+            colors = colors
+        };
     }
 
     private bool CollectSamples(PlaneSnapshot floor)
