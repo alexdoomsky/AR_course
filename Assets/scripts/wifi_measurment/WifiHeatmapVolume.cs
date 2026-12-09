@@ -31,31 +31,31 @@ public class WifiHeatmapVolume : MonoBehaviour
     [Header("References")]
     [SerializeField] private RoomScanController scanController;
     [SerializeField] private MeasurementPointGenerator pointGenerator;
-    [Tooltip("Renderer куба с материалом на шейдере WifiMapping/HeatmapVolume. " +
-    "Если не указан, берётся с этого объекта.")]
+    [Tooltip("Renderer of the cube with a WifiMapping/HeatmapVolume material. " +
+             "If empty, it is taken from this object.")]
     [SerializeField] private Renderer volumeRenderer;
     [SerializeField] private TMP_Text legendText;
 
     [Header("Volume")]
-    [Tooltip("Размер вокселя в метрах.")]
+    [Tooltip("Voxel size in meters.")]
     [SerializeField, Min(0.05f)] private float voxelSize = 0.1f;
     [SerializeField, Range(16, 128)] private int maxResolution = 64;
-    [Tooltip("Высота объёма от пола, м.")]
+    [Tooltip("Volume height above the floor, m.")]
     [SerializeField, Min(0.5f)] private float roomHeight = 2.5f;
     [SerializeField, Min(0f)] private float boundsPadding = 0.05f;
 
     [Header("Interpolation (IDW)")]
     [SerializeField, Range(1f, 4f)] private float power = 2f;
-    [Tooltip("Максимальный радиус влияния замера, м. 0 = без ограничения. " +
-    "Если рядом нет замеров, берётся ближайший.")]
+    [Tooltip("Maximum influence radius of a sample, m. 0 = unlimited. " +
+             "If no sample is in range, the nearest one is used.")]
     [SerializeField, Min(0f)] private float maxRadius = 2.5f;
-    [Tooltip("Диапазон цветов берётся из реальных замеров (контрастнее), " +
-    "иначе используются Min/Max Dbm ниже.")]
+    [Tooltip("Color range is taken from the measured values (more contrast), " +
+             "otherwise the Min/Max Dbm below are used.")]
     [SerializeField] private bool autoRange = true;
     [SerializeField] private float minDbm = -90f;
     [SerializeField] private float maxDbm = -30f;
     [SerializeField, Min(1f)] private float minAutoRangeSpan = 10f;
-    [Tooltip("Сколько миллисекунд за кадр можно тратить на расчёт сетки.")]
+    [Tooltip("How many milliseconds per frame may be spent on the grid calculation.")]
     [SerializeField, Min(1f)] private float timeBudgetMs = 8f;
 
     [Header("Appearance")]
@@ -207,8 +207,8 @@ public class WifiHeatmapVolume : MonoBehaviour
     public void SetClipHeightMeters(float meters)
     {
         clip01 = volumeHeight > 0.01f
-        ? Mathf.Clamp(meters / volumeHeight, 0.02f, 1f)
-        : 1f;
+            ? Mathf.Clamp(meters / volumeHeight, 0.02f, 1f)
+            : 1f;
 
         ApplyAppearance();
     }
@@ -361,7 +361,7 @@ public class WifiHeatmapVolume : MonoBehaviour
 
                 insideColumn[x + z * resX] = IsPointInsidePolygon(
                     new Vector2(px, pz),
-                                                                  polygon.vertices
+                    polygon.vertices
                 );
             }
         }
@@ -392,7 +392,7 @@ public class WifiHeatmapVolume : MonoBehaviour
                         {
                             columnCache[x] = Interpolate(
                                 new Vector3(px, 0f, pz),
-                                                         -1
+                                -1
                             );
                         }
 
@@ -428,8 +428,8 @@ public class WifiHeatmapVolume : MonoBehaviour
             resY,
             resZ,
             new Vector2(minX, minZ),
-                                       size,
-                                       insideColumn
+            size,
+            insideColumn
         );
 
         // ---------- Оценка точности ----------
@@ -489,7 +489,7 @@ public class WifiHeatmapVolume : MonoBehaviour
             $"{LogTag} Built {resX}x{resY}x{resZ} volume from {sampleCount} samples " +
             $"({(flatMode ? "2D" : "3D")} IDW, p={power}, range {usedMinDbm:F0}..{usedMaxDbm:F0} dBm). " +
             $"LOO MAE={LooMae:F2} dB, RMSE={LooRmse:F2} dB (n={LooCount}).",
-                  this
+            this
         );
 
         buildRoutine = null;
@@ -515,12 +515,12 @@ public class WifiHeatmapVolume : MonoBehaviour
         meanY /= Mathf.Max(1, sampleCount);
 
         int layer = flatMode
-        ? 0
-        : Mathf.Clamp(
-            Mathf.FloorToInt(meanY / size.y * resY),
-                      0,
-                      resY - 1
-        );
+            ? 0
+            : Mathf.Clamp(
+                Mathf.FloorToInt(meanY / size.y * resY),
+                0,
+                resY - 1
+            );
 
         Color[] colors = new Color[resX * resZ];
 
@@ -606,8 +606,8 @@ public class WifiHeatmapVolume : MonoBehaviour
         float nearestValue = float.NaN;
 
         float radiusSqr = maxRadius > 0f
-        ? maxRadius * maxRadius
-        : float.MaxValue;
+            ? maxRadius * maxRadius
+            : float.MaxValue;
 
         bool squarePower = Mathf.Approximately(power, 2f);
         float halfPower = power * 0.5f;
@@ -638,8 +638,8 @@ public class WifiHeatmapVolume : MonoBehaviour
                 return sampleDbm[i];
 
             float weight = squarePower
-            ? 1f / distSqr
-            : 1f / Mathf.Pow(distSqr, halfPower);
+                ? 1f / distSqr
+                : 1f / Mathf.Pow(distSqr, halfPower);
 
             numerator += weight * sampleDbm[i];
             denominator += weight;
@@ -783,13 +783,13 @@ public class WifiHeatmapVolume : MonoBehaviour
             new[]
             {
                 new GradientColorKey(new Color(0.85f, 0.10f, 0.10f), 0f),
-                       new GradientColorKey(new Color(1.00f, 0.85f, 0.10f), 0.5f),
-                       new GradientColorKey(new Color(0.10f, 0.80f, 0.25f), 1f)
+                new GradientColorKey(new Color(1.00f, 0.85f, 0.10f), 0.5f),
+                new GradientColorKey(new Color(0.10f, 0.80f, 0.25f), 1f)
             },
             new[]
             {
                 new GradientAlphaKey(1f, 0f),
-                       new GradientAlphaKey(1f, 1f)
+                new GradientAlphaKey(1f, 1f)
             }
         );
 

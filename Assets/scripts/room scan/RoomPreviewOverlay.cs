@@ -17,8 +17,11 @@ public class RoomPreviewOverlay : MonoBehaviour
     [SerializeField] private RoomScanController scanController;
     [SerializeField] private MeasurementPointGenerator pointGenerator;
     [SerializeField] private RoomPreviewUI previewUI;
-    [Tooltip("Необязательно. Без него маркеры показываются, а карта на плане нет.")]
+    [Tooltip("Optional. Without it markers are shown but the plan heatmap is not.")]
     [SerializeField] private WifiHeatmapVolume heatmap;
+
+    [Header("Debug")]
+    [SerializeField] private bool verboseLogs = true;
 
     [Header("Refresh")]
     [SerializeField, Min(0.05f)] private float refreshInterval = 0.25f;
@@ -36,7 +39,7 @@ public class RoomPreviewOverlay : MonoBehaviour
     [SerializeField] private Color invalidColor =
     new Color(0.95f, 0.2f, 0.2f, 1f);
 
-    [Tooltip("Цвет измеренных точек, когда на плане показана тепловая карта.")]
+    [Tooltip("Color of measured points while the heatmap is shown on the plan.")]
     [SerializeField] private Color measuredOnHeatmapColor = Color.white;
 
     private struct ColumnInfo
@@ -69,7 +72,18 @@ public class RoomPreviewOverlay : MonoBehaviour
             );
 
             enabled = false;
+            return;
         }
+
+        Log(
+            $"Initialized. Heatmap assigned: {heatmap != null}."
+        );
+    }
+
+    private void Log(string message)
+    {
+        if (verboseLogs)
+            Debug.Log($"{LogTag} {message}", this);
     }
 
     private void OnEnable()
@@ -113,6 +127,12 @@ public class RoomPreviewOverlay : MonoBehaviour
 
         heatmapActive = state == RoomScanState.HeatmapPreview;
 
+        Log(
+            $"State -> {state}. markersActive={markersActive}, " +
+            $"heatmapActive={heatmapActive}, " +
+            $"markers={pointGenerator.GeneratedMarkerCount}."
+        );
+
         // Заставляем маркеры перерисоваться (цвет измеренных зависит от карты).
         lastSignature = int.MinValue;
 
@@ -143,8 +163,22 @@ public class RoomPreviewOverlay : MonoBehaviour
 
     private void ApplyHeatmapGrid()
     {
-        if (heatmap == null || heatmap.PreviewGrid == null)
+        if (heatmap == null)
+        {
+            Log("Heatmap reference is not assigned, plan heatmap skipped.");
             return;
+        }
+
+        if (heatmap.PreviewGrid == null)
+        {
+            Log("Heatmap preview grid is not ready yet.");
+            return;
+        }
+
+        Log(
+            $"Applying heatmap grid " +
+            $"{heatmap.PreviewGrid.resX}x{heatmap.PreviewGrid.resZ}."
+        );
 
         previewUI.SetHeatmapGrid(heatmap.PreviewGrid);
     }
@@ -157,7 +191,10 @@ public class RoomPreviewOverlay : MonoBehaviour
         : null;
 
         if (floor == null || !floor.IsValid())
+        {
+            Log("Floor snapshot is not valid, markers skipped.");
             return;
+        }
 
         var markers = pointGenerator.GeneratedMarkers;
 
@@ -248,6 +285,11 @@ public class RoomPreviewOverlay : MonoBehaviour
                 color = color
             });
         }
+
+        Log(
+            $"Pushed {dots.Count} marker dots " +
+            $"({markers.Count} markers) to the preview."
+        );
 
         previewUI.SetMarkers(dots);
     }

@@ -1,3 +1,4 @@
+
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -189,7 +190,7 @@ public class RoomPreviewUI : MonoBehaviour
             return;
 
         perimeterText.text = perimeter > 0f
-        ? $" Perimeter: {perimeter.ToString("0.##", CultureInfo.InvariantCulture)} м"
+        ? $" Perimeter: {perimeter.ToString("0.##", CultureInfo.InvariantCulture)} m"
         : string.Empty;
     }
 

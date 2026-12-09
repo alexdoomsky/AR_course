@@ -1,3 +1,4 @@
+
 using System.Collections.Generic;
 using System.Globalization;
 using TMPro;
@@ -41,8 +42,8 @@ public class RoomPreviewRenderer : Graphic
     [Min(0f)]
     [SerializeField] private float padding = 20f;
 
-    [Header("Overlay (маркеры и тепловая карта)")]
-    [Tooltip("Выключи для миникарты: подписи стен и площади там только мешают.")]
+    [Header("Overlay (markers and heatmap)")]
+    [Tooltip("Disable for the minimap: wall and area labels only clutter it.")]
     [SerializeField] private bool showMeasurementLabels = true;
 
     [Min(1f)]
@@ -488,7 +489,7 @@ public class RoomPreviewRenderer : Graphic
             );
 
             wallLengthLabels[i].text =
-            $"{FormatMeasurement(length)} м";
+            $"{FormatMeasurement(length)} m";
 
             wallLengthLabels[i].gameObject.SetActive(true);
         }
@@ -496,7 +497,7 @@ public class RoomPreviewRenderer : Graphic
         if (areaLabel != null)
         {
             areaLabel.text =
-            $"{FormatMeasurement(sourceArea)} м²";
+            $"{FormatMeasurement(sourceArea)} m²";
 
             areaLabel.gameObject.SetActive(true);
         }
@@ -785,10 +786,10 @@ public class RoomPreviewRenderer : Graphic
                 AddColoredQuad(
                     vh,
                     SourceToDisplay(p0),
-                               SourceToDisplay(p1),
-                               SourceToDisplay(p2),
-                               SourceToDisplay(p3),
-                               color
+                    SourceToDisplay(p1),
+                    SourceToDisplay(p2),
+                    SourceToDisplay(p3),
+                    color
                 );
             }
         }
@@ -844,7 +845,7 @@ public class RoomPreviewRenderer : Graphic
                 vh,
                 center + new Vector2(
                     Mathf.Cos(angle),
-                                     Mathf.Sin(angle)
+                    Mathf.Sin(angle)
                 ) * radius,
                 color
             );

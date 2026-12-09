@@ -4,7 +4,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// Панель управления тепловой картой: порог сигнала, высота отсечения / среза,
-/// переключатель "срез". Панель показывается только пока видна тепловая карта.
+/// переключатель "Slice". Панель показывается только пока видна тепловая карта.
 /// Все поля, кроме heatmap, необязательные.
 /// </summary>
 public class WifiHeatmapControls : MonoBehaviour
@@ -14,11 +14,11 @@ public class WifiHeatmapControls : MonoBehaviour
     [Header("Panel")]
     [SerializeField] private GameObject panelRoot;
 
-    [Header("Threshold (показывать не хуже X dBm)")]
+    [Header("Threshold (show signal better than X dBm)")]
     [SerializeField] private Slider thresholdSlider;
     [SerializeField] private TMP_Text thresholdLabel;
 
-    [Header("Height (отсечение сверху / высота среза)")]
+    [Header("Height (clip from above / slice height)")]
     [SerializeField] private Slider heightSlider;
     [SerializeField] private TMP_Text heightLabel;
 
@@ -40,7 +40,7 @@ public class WifiHeatmapControls : MonoBehaviour
 
         if (panelRoot != null &&
             (panelRoot == gameObject ||
-            transform.IsChildOf(panelRoot.transform)))
+             transform.IsChildOf(panelRoot.transform)))
         {
             Debug.LogError(
                 "WifiHeatmapControls: this script must be on an object that " +
@@ -152,14 +152,14 @@ public class WifiHeatmapControls : MonoBehaviour
         if (thresholdLabel != null && thresholdSlider != null)
         {
             thresholdLabel.text =
-            $"Показывать от {thresholdSlider.value:F0} dBm";
+            $"Show from {thresholdSlider.value:F0} dBm";
         }
 
         if (heightLabel != null && heightSlider != null)
         {
             heightLabel.text = heatmap.SliceMode
-            ? $"Высота среза: {heightSlider.value:F2} м"
-            : $"Отсечь выше: {heightSlider.value:F2} м";
+                ? $"Slice height: {heightSlider.value:F2} m"
+                : $"Clip above: {heightSlider.value:F2} m";
         }
     }
 }

@@ -98,6 +98,14 @@ public class RoomScanController : MonoBehaviour
 
     private bool measurementPointsGenerated;
 
+    // Tracking recovery override (see ArTrackingGuard).
+    private bool trackingOverrideActive;
+    private string trackingOverrideHint;
+    private string trackingOverrideProgress;
+    private string trackingOverrideButtonLabel;
+    private bool trackingOverrideButtonInteractable;
+    private System.Action trackingOverrideConfirm;
+
     private int measuredPointCount;
     private int totalMeasurementPointCount;
 
@@ -464,7 +472,7 @@ public class RoomScanController : MonoBehaviour
             optionButton.GetComponentInChildren<TMP_Text>(true);
 
             if (optionText != null)
-                optionText.text = $"Плоскость {optionNumber + 1}";
+                optionText.text = $"Plane {optionNumber + 1}";
 
             PlaneSnapshot capturedCandidate = candidate;
 
@@ -552,6 +560,13 @@ public class RoomScanController : MonoBehaviour
 
     private void OnPrimaryButtonClicked()
     {
+        if (trackingOverrideActive &&
+            currentState == RoomScanState.SignalMeasuring)
+        {
+            trackingOverrideConfirm?.Invoke();
+            return;
+        }
+
         switch (currentState)
         {
             case RoomScanState.FloorScanning:
@@ -785,7 +800,7 @@ public class RoomScanController : MonoBehaviour
             roomPreviewInstance == null)
         {
             ShowGeometryError(
-                "Не удалось открыть визуализацию комнаты."
+                "Failed to open the room preview."
             );
 
             return;
@@ -958,6 +973,38 @@ public class RoomScanController : MonoBehaviour
 
         measurementCompletionThreshold =
         Mathf.Clamp(completionThreshold, 1, 100);
+
+        UpdateUI();
+    }
+
+    /// <summary>
+    /// Replaces the hint text, progress text and primary button while tracking is being recovered.
+    /// Only has an effect in the SignalMeasuring state.
+    /// </summary>
+    public void SetTrackingOverride(
+        string hint,
+        string progress,
+        string buttonLabel,
+        bool buttonInteractable,
+        System.Action onConfirm)
+    {
+        trackingOverrideActive = true;
+        trackingOverrideHint = hint;
+        trackingOverrideProgress = progress;
+        trackingOverrideButtonLabel = buttonLabel;
+        trackingOverrideButtonInteractable = buttonInteractable;
+        trackingOverrideConfirm = onConfirm;
+
+        UpdateUI();
+    }
+
+    public void ClearTrackingOverride()
+    {
+        if (!trackingOverrideActive)
+            return;
+
+        trackingOverrideActive = false;
+        trackingOverrideConfirm = null;
 
         UpdateUI();
     }
@@ -1150,25 +1197,25 @@ public class RoomScanController : MonoBehaviour
                 config.floorInstruction,
 
                 RoomScanState.FloorScanWaiting =>
-                "Обработка найденных плоскостей пола...",
+                "Processing detected floor planes...",
 
                 RoomScanState.FloorSelection =>
-                "Выберите подходящую плоскость пола.",
+                "Select the correct floor plane.",
 
                 RoomScanState.WallScanning =>
                 config.wallInstruction,
 
                 RoomScanState.WallScanWaiting =>
-                "Обработка найденных плоскостей стен...",
+                "Processing detected wall planes...",
 
                 RoomScanState.WallSelection =>
-                "Выберите подходящую плоскость стены.",
+                "Select the correct wall plane.",
 
                 RoomScanState.AdditionalWallsQuestion =>
                 string.Empty,
 
                 RoomScanState.RoomPreviewConfirmation =>
-                "Проверьте геометрию комнаты и подтвердите её.",
+                "Check the room geometry and confirm it.",
 
                 RoomScanState.FurnitureScanning =>
                 config.furnitureInstruction,
@@ -1226,7 +1273,7 @@ public class RoomScanController : MonoBehaviour
                 RoomScanState.SignalMeasuring =>
                 totalMeasurementPointCount > 0
                 ? string.Format(
-                    "Измерено: {0} / {1} ({2:F1}%)",
+                    "Measured: {0} / {1} ({2:F1}%)",
                                 measuredPointCount,
                                 totalMeasurementPointCount,
                                 measuredPointCount * 100f /
@@ -1254,7 +1301,7 @@ public class RoomScanController : MonoBehaviour
 
                 RoomScanState.FloorScanWaiting or
                 RoomScanState.WallScanWaiting =>
-                "Ожидание...",
+                "Waiting...",
 
                 RoomScanState.FloorSelection or
                 RoomScanState.WallSelection =>
@@ -1305,6 +1352,22 @@ public class RoomScanController : MonoBehaviour
             canFinishScan ||
             canConfirmPlane ||
             canCompleteWorkflow;
+        }
+
+        if (trackingOverrideActive &&
+            currentState == RoomScanState.SignalMeasuring)
+        {
+            if (instructionText != null)
+                instructionText.text = trackingOverrideHint;
+
+            if (progressText != null)
+                progressText.text = trackingOverrideProgress;
+
+            if (primaryButtonText != null)
+                primaryButtonText.text = trackingOverrideButtonLabel;
+
+            if (primaryButton != null)
+                primaryButton.interactable = trackingOverrideButtonInteractable;
         }
 
         if (backButton != null)

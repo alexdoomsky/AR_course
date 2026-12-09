@@ -131,7 +131,7 @@ public class MeasurementPointMarker : MonoBehaviour
                 break;
 
             case MeasurementPointState.Measuring:
-                valueText.text = "Измерение...";
+                valueText.text = "Measuring...";
                 break;
 
             case MeasurementPointState.Measured:
@@ -139,7 +139,7 @@ public class MeasurementPointMarker : MonoBehaviour
                 break;
 
             case MeasurementPointState.Invalid:
-                valueText.text = "Ошибка";
+                valueText.text = "Error";
                 break;
         }
     }

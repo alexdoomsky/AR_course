@@ -9,6 +9,8 @@ public class MeasurementProximityController : MonoBehaviour
     [SerializeField] private MeasurementPointGenerator pointGenerator;
     [SerializeField] private WifiSignalMeasurementController measurementController;
     [SerializeField] private Camera arCamera;
+    [Tooltip("Optional. Pauses measuring while AR tracking is being recovered.")]
+    [SerializeField] private ArTrackingGuard trackingGuard;
 
     [Header("Proximity")]
     [SerializeField, Min(0.05f)] private float detectionRadius = 0.4f;
@@ -96,6 +98,13 @@ public class MeasurementProximityController : MonoBehaviour
         while (scanController.CurrentState ==
             RoomScanState.SignalMeasuring)
         {
+            if (trackingGuard != null &&
+                !trackingGuard.IsMeasurementAllowed)
+            {
+                yield return new WaitForSecondsRealtime(searchInterval);
+                continue;
+            }
+
             MeasurementPointMarker marker =
             FindNearestAvailableMarker();
 
@@ -127,6 +136,14 @@ public class MeasurementProximityController : MonoBehaviour
                     }
                 )
             );
+
+            // Tracking was lost while measuring: discard the result.
+            if (trackingGuard != null &&
+                !trackingGuard.IsMeasurementAllowed)
+            {
+                marker.SetState(MeasurementPointState.NotMeasured);
+                continue;
+            }
 
             if (!completed)
             {
