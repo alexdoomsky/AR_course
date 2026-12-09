@@ -11,12 +11,16 @@ public enum RoomScanStage
     WallScanning,
     AdditionalWallsQuestion,
     RoomPreviewConfirmation,
-    FurnitureScanning
+    FurnitureScanning,
+    RoomScanning
 }
 
 public enum RoomScanState
 {
     Uninitialized,
+
+    RoomScanning,
+    RoomScanWaiting,
 
     FloorScanning,
     FloorScanWaiting,
@@ -41,7 +45,8 @@ public enum RoomPlaneScanMode
 {
     None,
     Floor,
-    Wall
+    Wall,
+    Room
 }
 
 public class RoomScanController : MonoBehaviour
@@ -59,6 +64,14 @@ public class RoomScanController : MonoBehaviour
 
     [SerializeField] private Button primaryButton;
     [SerializeField] private Button backButton;
+
+    [Header("Room Setup UI")]
+    [SerializeField] private GameObject roomSetupPanel;
+    [SerializeField] private TMP_Text roomSetupTitleText;
+    [SerializeField] private TMP_Text wallCountLabelText;
+    [SerializeField] private TMP_Text roomShapeLabelText;
+    [SerializeField] private TMP_Dropdown wallCountDropdown;
+    [SerializeField] private TMP_Dropdown roomShapeDropdown;
 
     [Header("Plane Selection UI")]
     [SerializeField] private GameObject planeSelectionPanel;
@@ -90,6 +103,10 @@ public class RoomScanController : MonoBehaviour
     private RoomScanStage? lastNotifiedStage;
 
     private int currentWallIndex;
+
+    private int activeAutomaticWallCount = 4;
+    private RoomShape activeRoomShape = RoomShape.Freeform;
+    private bool hasActiveRoomSettings;
 
     private PlaneSnapshot pendingPlane;
     private PlaneSnapshot selectedPlane;
@@ -128,6 +145,16 @@ public class RoomScanController : MonoBehaviour
 
     public int CurrentWallIndex => currentWallIndex;
 
+    public int AutomaticWallCount =>
+        currentState == RoomScanState.RoomScanning || !hasActiveRoomSettings
+            ? GetRequestedWallCountFromUI()
+            : activeAutomaticWallCount;
+
+    public RoomShape AutomaticRoomShape =>
+        currentState == RoomScanState.RoomScanning || !hasActiveRoomSettings
+            ? GetSelectedRoomShapeFromUI()
+            : activeRoomShape;
+
     public PlaneSnapshot SelectedPlane => selectedPlane;
 
     public PlaneSnapshot PendingPlane => pendingPlane;
@@ -137,12 +164,13 @@ public class RoomScanController : MonoBehaviour
     currentState == RoomScanState.WallSelection;
 
     public bool IsWaitingForScanResult =>
+    currentState == RoomScanState.RoomScanWaiting ||
     currentState == RoomScanState.FloorScanWaiting ||
     currentState == RoomScanState.WallScanWaiting;
 
     public event Action<RoomScanState> StateChanged;
 
-    // Совместимость с предыдущими интеграциями.
+    // Backward compatibility with previous integrations.
     public event Action<RoomScanStage> ScanFinishRequested;
     public event Action<RoomScanStage> StageChanged;
 
@@ -182,6 +210,8 @@ public class RoomScanController : MonoBehaviour
                 OnAdditionalWallsNoClicked
             );
         }
+
+        SetupRoomSetupControls();
     }
 
     private void Start()
@@ -205,6 +235,7 @@ public class RoomScanController : MonoBehaviour
             roomPreviewInstance.SetConfirmationVisible(false);
         }
 
+        SetPanelVisibility(roomSetupPanel, false);
         SetPanelVisibility(planeSelectionPanel, false);
         SetPanelVisibility(additionalWallsPanel, false);
         SetPanelVisibility(roomPreviewRoot, false);
@@ -214,7 +245,7 @@ public class RoomScanController : MonoBehaviour
 
         ClearPlaneOptionButtons();
 
-        TransitionTo(RoomScanState.FloorScanning);
+        TransitionTo(RoomScanState.RoomScanning);
     }
 
     private void OnDestroy()
@@ -250,6 +281,123 @@ public class RoomScanController : MonoBehaviour
                 OnAdditionalWallsNoClicked
             );
         }
+
+        if (roomShapeDropdown != null)
+            roomShapeDropdown.onValueChanged.RemoveListener(OnRoomShapeDropdownChanged);
+
+        if (wallCountDropdown != null)
+            wallCountDropdown.onValueChanged.RemoveListener(OnWallCountDropdownChanged);
+    }
+
+    // ==================================================
+    // ROOM SETUP
+    // ==================================================
+
+    private void SetupRoomSetupControls()
+    {
+        if (roomSetupTitleText != null)
+            roomSetupTitleText.text = "Room Settings";
+
+        if (wallCountLabelText != null)
+            wallCountLabelText.text = "Wall count";
+
+        if (roomShapeLabelText != null)
+            roomShapeLabelText.text = "Room shape";
+
+        if (wallCountDropdown != null)
+        {
+            wallCountDropdown.ClearOptions();
+            wallCountDropdown.AddOptions(new List<string>
+            {
+                "3", "4", "5", "6", "7", "8"
+            });
+
+            int defaultWallCount = config != null
+                ? Mathf.Clamp(config.defaultAutomaticWallCount, 3, 8)
+                : 4;
+
+            wallCountDropdown.SetValueWithoutNotify(defaultWallCount - 3);
+            wallCountDropdown.RefreshShownValue();
+            wallCountDropdown.onValueChanged.AddListener(OnWallCountDropdownChanged);
+        }
+
+        if (roomShapeDropdown != null)
+        {
+            roomShapeDropdown.ClearOptions();
+            roomShapeDropdown.AddOptions(new List<string>
+            {
+                "Custom", "Rectangular"
+            });
+
+            RoomShape defaultShape = config != null
+                ? config.roomShape
+                : RoomShape.Freeform;
+
+            roomShapeDropdown.SetValueWithoutNotify(
+                defaultShape == RoomShape.Rectangular ? 1 : 0
+            );
+            roomShapeDropdown.RefreshShownValue();
+            roomShapeDropdown.onValueChanged.AddListener(OnRoomShapeDropdownChanged);
+        }
+
+        UpdateWallCountDropdownState();
+
+        if (roomSetupPanel == null || wallCountDropdown == null || roomShapeDropdown == null)
+        {
+            Debug.LogWarning(
+                "Room setup UI is incomplete. Assign the setup panel and both TMP dropdowns. " +
+                "The scan will use the default settings until they are assigned.",
+                this
+            );
+        }
+    }
+
+    private void OnRoomShapeDropdownChanged(int value)
+    {
+        UpdateWallCountDropdownState();
+        UpdateUI();
+    }
+
+    private void OnWallCountDropdownChanged(int value)
+    {
+        UpdateUI();
+    }
+
+    private void UpdateWallCountDropdownState()
+    {
+        bool rectangular = roomShapeDropdown != null && roomShapeDropdown.value == 1;
+
+        if (rectangular && wallCountDropdown != null)
+        {
+            wallCountDropdown.SetValueWithoutNotify(1);
+            wallCountDropdown.RefreshShownValue();
+        }
+
+        if (wallCountDropdown != null)
+            wallCountDropdown.interactable = !rectangular;
+    }
+
+    private int GetRequestedWallCountFromUI()
+    {
+        if (GetSelectedRoomShapeFromUI() == RoomShape.Rectangular)
+            return 4;
+
+        if (wallCountDropdown != null)
+            return Mathf.Clamp(wallCountDropdown.value + 3, 3, 8);
+
+        return config != null
+            ? Mathf.Clamp(config.defaultAutomaticWallCount, 3, 8)
+            : 4;
+    }
+
+    private RoomShape GetSelectedRoomShapeFromUI()
+    {
+        if (roomShapeDropdown != null)
+            return roomShapeDropdown.value == 1
+                ? RoomShape.Rectangular
+                : RoomShape.Freeform;
+
+        return config != null ? config.roomShape : RoomShape.Freeform;
     }
 
     // ==================================================
@@ -289,6 +437,12 @@ public class RoomScanController : MonoBehaviour
         RoomScanState previousState,
         RoomScanState nextState)
     {
+        if (previousState == RoomScanState.RoomScanning &&
+            nextState != RoomScanState.RoomScanning)
+        {
+            SetPanelVisibility(roomSetupPanel, false);
+        }
+
         if (previousState == RoomScanState.FloorSelection ||
             previousState == RoomScanState.WallSelection)
         {
@@ -315,6 +469,10 @@ public class RoomScanController : MonoBehaviour
     {
         switch (state)
         {
+            case RoomScanState.RoomScanning:
+                SetPanelVisibility(roomSetupPanel, true);
+                break;
+
             case RoomScanState.FloorSelection:
             case RoomScanState.WallSelection:
                 SetPanelVisibility(planeSelectionPanel, true);
@@ -339,6 +497,10 @@ public class RoomScanController : MonoBehaviour
     {
         switch (state)
         {
+            case RoomScanState.RoomScanning:
+            case RoomScanState.RoomScanWaiting:
+                return RoomPlaneScanMode.Room;
+
             case RoomScanState.FloorScanning:
             case RoomScanState.FloorScanWaiting:
             case RoomScanState.FloorSelection:
@@ -359,6 +521,10 @@ public class RoomScanController : MonoBehaviour
     {
         switch (state)
         {
+            case RoomScanState.RoomScanning:
+            case RoomScanState.RoomScanWaiting:
+                return RoomScanStage.RoomScanning;
+
             case RoomScanState.FloorScanning:
             case RoomScanState.FloorScanWaiting:
             case RoomScanState.FloorSelection:
@@ -569,6 +735,10 @@ public class RoomScanController : MonoBehaviour
 
         switch (currentState)
         {
+            case RoomScanState.RoomScanning:
+                RequestScanFinish();
+                break;
+
             case RoomScanState.FloorScanning:
             case RoomScanState.WallScanning:
 
@@ -610,7 +780,7 @@ public class RoomScanController : MonoBehaviour
         if (ScanFinishRequested == null)
         {
             Debug.LogError(
-                "No ARPlaneScanner is subscribed to ScanFinishRequested!",
+                "No room geometry scanner is subscribed to ScanFinishRequested!",
                 this
             );
 
@@ -622,13 +792,115 @@ public class RoomScanController : MonoBehaviour
         if (mode == RoomPlaneScanMode.None)
             return;
 
-        TransitionTo(
-            mode == RoomPlaneScanMode.Floor
-            ? RoomScanState.FloorScanWaiting
-            : RoomScanState.WallScanWaiting
-        );
+        if (mode == RoomPlaneScanMode.Room)
+        {
+            activeRoomShape = GetSelectedRoomShapeFromUI();
+            activeAutomaticWallCount = GetRequestedWallCountFromUI();
+            hasActiveRoomSettings = true;
+
+            Debug.Log(
+                $"Room scan settings: walls={activeAutomaticWallCount}, shape={activeRoomShape}.",
+                this
+            );
+        }
+
+        RoomScanState waitingState = mode switch
+        {
+            RoomPlaneScanMode.Floor => RoomScanState.FloorScanWaiting,
+            RoomPlaneScanMode.Wall => RoomScanState.WallScanWaiting,
+            RoomPlaneScanMode.Room => RoomScanState.RoomScanWaiting,
+            _ => currentState
+        };
+
+        TransitionTo(waitingState);
 
         ScanFinishRequested.Invoke(CurrentStage);
+    }
+
+    public void CompleteAutomaticRoomScan(
+        PlaneSnapshot floor,
+        IReadOnlyList<PlaneSnapshot> walls)
+    {
+        if (currentState != RoomScanState.RoomScanWaiting)
+        {
+            Debug.LogWarning("Automatic room scan result arrived in an unexpected state.", this);
+            return;
+        }
+
+        if (floor == null || !floor.IsValid())
+        {
+            ShowGeometryError("Could not detect the floor. Scan the floor again and retry.");
+            TransitionTo(RoomScanState.RoomScanning);
+            return;
+        }
+
+        if (walls == null || walls.Count < activeAutomaticWallCount)
+        {
+            string error = activeRoomShape == RoomShape.Rectangular
+                ? "Could not identify four distinct walls forming two opposite pairs. " +
+                  "Scan all room sides while standing inside the room, then retry."
+                : $"Detected {(walls != null ? walls.Count : 0)} distinct walls, " +
+                  $"but {activeAutomaticWallCount} are required. Scan the room from inside and retry.";
+
+            ShowGeometryError(error);
+            TransitionTo(RoomScanState.RoomScanning);
+            return;
+        }
+
+        if (activeRoomShape == RoomShape.Rectangular && walls.Count != 4)
+        {
+            ShowGeometryError("A rectangular room requires exactly four selected walls.");
+            TransitionTo(RoomScanState.RoomScanning);
+            return;
+        }
+
+        ClearGeometryError();
+
+        scanData.SetFloor(floor);
+        scanData.walls.Clear();
+
+        for (int i = 0; i < walls.Count; i++)
+        {
+            PlaneSnapshot wall = walls[i];
+            if (wall != null && wall.IsValid())
+                scanData.AddWall(wall);
+        }
+
+        if (scanData.WallCount != activeAutomaticWallCount)
+        {
+            ShowGeometryError(
+                $"Only {scanData.WallCount} valid wall planes remained after validation; " +
+                $"{activeAutomaticWallCount} were requested. Scan again."
+            );
+            TransitionTo(RoomScanState.RoomScanning);
+            return;
+        }
+
+        selectedPlane = null;
+        pendingPlane = null;
+        currentWallIndex = scanData.WallCount;
+        currentPolygon = null;
+        measurementPointsGenerated = false;
+        ResetSignalMeasurementProgress();
+
+        Debug.Log(
+            $"Automatic room scan completed. Floor={floor.position}, walls={scanData.WallCount}.",
+            this
+        );
+
+        if (scanData.WallCount < 3)
+        {
+            ShowGeometryError("Not enough valid wall planes were selected. Scan the room again.");
+            TransitionTo(RoomScanState.RoomScanning);
+            return;
+        }
+
+        BuildAndShowRoomPreview();
+
+        // If geometry validation failed, BuildAndShowRoomPreview leaves the controller
+        // in the waiting state. Resume scanning so the user can try again.
+        if (currentState == RoomScanState.RoomScanWaiting)
+            TransitionTo(RoomScanState.RoomScanning);
     }
 
     private void ConfirmCurrentPlane()
@@ -780,6 +1052,7 @@ public class RoomScanController : MonoBehaviour
     {
         if (!RoomGeometryBuilder.TryBuild(
             scanData,
+            activeRoomShape,
             out RoomPolygon polygon,
             out string error))
         {
@@ -1082,9 +1355,10 @@ public class RoomScanController : MonoBehaviour
                 break;
 
             case RoomScanState.RoomPreviewConfirmation:
-                TransitionTo(
-                    RoomScanState.AdditionalWallsQuestion
-                );
+                // In the automatic workflow, going back means scanning the room again.
+                selectedPlane = null;
+                pendingPlane = null;
+                TransitionTo(RoomScanState.RoomScanning);
                 break;
 
             case RoomScanState.FurnitureScanning:
@@ -1193,45 +1467,37 @@ public class RoomScanController : MonoBehaviour
         {
             instructionText.text = currentState switch
             {
+                RoomScanState.RoomScanning =>
+                    "Walk around the room and scan the floor, walls, and ceiling. " +
+                    "Choose the wall count and room shape above, then tap Build Room.",
+                RoomScanState.RoomScanWaiting =>
+                    "Processing the room mesh and building the room outline...",
                 RoomScanState.FloorScanning =>
-                config.floorInstruction,
-
+                    "Scan the floor and keep the camera pointed at it.",
                 RoomScanState.FloorScanWaiting =>
-                "Processing detected floor planes...",
-
+                    "Processing floor surfaces...",
                 RoomScanState.FloorSelection =>
-                "Select the correct floor plane.",
-
+                    "Select the correct floor surface.",
                 RoomScanState.WallScanning =>
-                config.wallInstruction,
-
+                    "Scan the walls around the room.",
                 RoomScanState.WallScanWaiting =>
-                "Processing detected wall planes...",
-
+                    "Processing wall surfaces...",
                 RoomScanState.WallSelection =>
-                "Select the correct wall plane.",
-
+                    "Select the correct wall surface.",
                 RoomScanState.AdditionalWallsQuestion =>
-                string.Empty,
-
+                    "Do you want to scan additional walls?",
                 RoomScanState.RoomPreviewConfirmation =>
-                "Check the room geometry and confirm it.",
-
+                    "Review the room outline and confirm it.",
                 RoomScanState.FurnitureScanning =>
-                config.furnitureInstruction,
-
+                    "Scan furniture surfaces if needed.",
                 RoomScanState.MeasurementPointPreview =>
-                config.measurementPointInstruction,
-
+                    "Review the measurement point positions.",
                 RoomScanState.SignalMeasuring =>
-                config.signalMeasuringInstruction,
-
+                    "Walk to the markers to collect Wi-Fi signal measurements.",
                 RoomScanState.HeatmapPreview =>
-                config.heatmapInstruction,
-
+                    "Review the generated Wi-Fi heatmap.",
                 RoomScanState.Completed =>
-                config.completedInstruction,
-
+                    "The process is complete.",
                 _ => string.Empty
             };
         }
@@ -1240,47 +1506,28 @@ public class RoomScanController : MonoBehaviour
         {
             progressText.text = currentState switch
             {
-                RoomScanState.FloorScanning or
-                RoomScanState.FloorScanWaiting or
-                RoomScanState.FloorSelection =>
-                string.Format(
-                    config.floorProgressFormat,
-                    scanData.HasFloor ? 1 : 0
-                ),
-
-                RoomScanState.WallScanning or
-                RoomScanState.WallScanWaiting or
-                RoomScanState.WallSelection or
-                RoomScanState.AdditionalWallsQuestion or
+                RoomScanState.RoomScanning or RoomScanState.RoomScanWaiting =>
+                    $"Room scan | Walls: {AutomaticWallCount} | Shape: " +
+                    (AutomaticRoomShape == RoomShape.Rectangular ? "Rectangular" : "Custom"),
+                RoomScanState.FloorScanning or RoomScanState.FloorScanWaiting or RoomScanState.FloorSelection =>
+                    $"Floor: {(scanData.HasFloor ? 1 : 0)} / 1",
+                RoomScanState.WallScanning or RoomScanState.WallScanWaiting or
+                RoomScanState.WallSelection or RoomScanState.AdditionalWallsQuestion or
                 RoomScanState.RoomPreviewConfirmation =>
-                string.Format(
-                    config.wallProgressFormat,
-                    scanData.WallCount,
-                    config.minimumWalls
-                ),
-
+                    $"Walls confirmed: {scanData.WallCount} / {config.minimumWalls}",
                 RoomScanState.FurnitureScanning =>
-                config.furnitureProgressFormat,
-
+                    "Furniture scanning",
                 RoomScanState.MeasurementPointPreview =>
-                string.Format(
-                    config.measurementPointProgressFormat,
-                    measurementPointGenerator != null
-                    ? measurementPointGenerator.GeneratedMarkerCount
-                    : 0
-                ),
-
+                    $"Measurement points: {(measurementPointGenerator != null ? measurementPointGenerator.GeneratedMarkerCount : 0)}",
                 RoomScanState.SignalMeasuring =>
-                totalMeasurementPointCount > 0
-                ? string.Format(
-                    "Measured: {0} / {1} ({2:F1}%)",
-                                measuredPointCount,
-                                totalMeasurementPointCount,
-                                measuredPointCount * 100f /
-                                totalMeasurementPointCount
-                )
-                : config.signalMeasuringProgressFormat,
-
+                    totalMeasurementPointCount > 0
+                        ? $"Measured: {measuredPointCount} / {totalMeasurementPointCount} " +
+                          $"({measuredPointCount * 100f / totalMeasurementPointCount:F1}%)"
+                        : "Measuring Wi-Fi signal",
+                RoomScanState.HeatmapPreview =>
+                    "Heatmap preview",
+                RoomScanState.Completed =>
+                    "Completed",
                 _ => string.Empty
             };
         }
@@ -1289,36 +1536,16 @@ public class RoomScanController : MonoBehaviour
         {
             primaryButtonText.text = currentState switch
             {
-                RoomScanState.FloorScanning =>
-                selectedPlane != null
-                ? config.confirmFloorButton
-                : config.finishPlaneScanButtonLabel,
-
-                RoomScanState.WallScanning =>
-                selectedPlane != null
-                ? config.confirmWallButton
-                : config.finishPlaneScanButtonLabel,
-
-                RoomScanState.FloorScanWaiting or
-                RoomScanState.WallScanWaiting =>
-                "Waiting...",
-
-                RoomScanState.FloorSelection or
-                RoomScanState.WallSelection =>
-                string.Empty,
-
-                RoomScanState.FurnitureScanning =>
-                config.finishFurnitureButton,
-
-                RoomScanState.MeasurementPointPreview =>
-                config.startSignalMeasurementButton,
-
-                RoomScanState.SignalMeasuring =>
-                config.finishSignalMeasurementButton,
-
-                RoomScanState.HeatmapPreview =>
-                config.finishHeatmapPreviewButton,
-
+                RoomScanState.RoomScanning => "Build Room",
+                RoomScanState.RoomScanWaiting => "Building...",
+                RoomScanState.FloorScanning => selectedPlane != null ? "Confirm Floor" : "Finish Scan",
+                RoomScanState.WallScanning => selectedPlane != null ? "Confirm Wall" : "Finish Scan",
+                RoomScanState.FloorScanWaiting or RoomScanState.WallScanWaiting => "Waiting...",
+                RoomScanState.FloorSelection or RoomScanState.WallSelection => string.Empty,
+                RoomScanState.FurnitureScanning => "Finish Furniture Scan",
+                RoomScanState.MeasurementPointPreview => "Start Measurements",
+                RoomScanState.SignalMeasuring => "Finish Measurements",
+                RoomScanState.HeatmapPreview => "Finish Preview",
                 _ => string.Empty
             };
         }
@@ -1326,46 +1553,32 @@ public class RoomScanController : MonoBehaviour
         if (primaryButton != null)
         {
             bool isPlaneScanning =
-            currentState == RoomScanState.FloorScanning ||
-            currentState == RoomScanState.WallScanning;
+                currentState == RoomScanState.FloorScanning ||
+                currentState == RoomScanState.WallScanning;
 
-            bool hasValidSelectedPlane =
-            selectedPlane != null &&
-            selectedPlane.IsValid();
-
-            bool canFinishScan =
-            isPlaneScanning &&
-            !hasValidSelectedPlane;
-
-            bool canConfirmPlane =
-            isPlaneScanning &&
-            hasValidSelectedPlane;
+            bool isRoomScanning = currentState == RoomScanState.RoomScanning;
+            bool hasValidSelectedPlane = selectedPlane != null && selectedPlane.IsValid();
+            bool canFinishScan = (isPlaneScanning || isRoomScanning) && !hasValidSelectedPlane;
+            bool canConfirmPlane = isPlaneScanning && hasValidSelectedPlane;
 
             bool canCompleteWorkflow =
-            currentState == RoomScanState.FurnitureScanning ||
-            currentState == RoomScanState.MeasurementPointPreview ||
-            (currentState == RoomScanState.SignalMeasuring &&
-            CanCompleteSignalMeasuring) ||
-            currentState == RoomScanState.HeatmapPreview;
+                currentState == RoomScanState.FurnitureScanning ||
+                currentState == RoomScanState.MeasurementPointPreview ||
+                (currentState == RoomScanState.SignalMeasuring && CanCompleteSignalMeasuring) ||
+                currentState == RoomScanState.HeatmapPreview;
 
             primaryButton.interactable =
-            canFinishScan ||
-            canConfirmPlane ||
-            canCompleteWorkflow;
+                canFinishScan || canConfirmPlane || canCompleteWorkflow;
         }
 
-        if (trackingOverrideActive &&
-            currentState == RoomScanState.SignalMeasuring)
+        if (trackingOverrideActive && currentState == RoomScanState.SignalMeasuring)
         {
             if (instructionText != null)
                 instructionText.text = trackingOverrideHint;
-
             if (progressText != null)
                 progressText.text = trackingOverrideProgress;
-
             if (primaryButtonText != null)
                 primaryButtonText.text = trackingOverrideButtonLabel;
-
             if (primaryButton != null)
                 primaryButton.interactable = trackingOverrideButtonInteractable;
         }
@@ -1376,9 +1589,7 @@ public class RoomScanController : MonoBehaviour
         if (confirmPlaneSelectionButton != null)
         {
             confirmPlaneSelectionButton.interactable =
-            IsSelectingPlane &&
-            pendingPlane != null &&
-            pendingPlane.IsValid();
+                IsSelectingPlane && pendingPlane != null && pendingPlane.IsValid();
         }
     }
 
@@ -1386,6 +1597,10 @@ public class RoomScanController : MonoBehaviour
     {
         return currentState switch
         {
+            RoomScanState.RoomScanning => false,
+
+            RoomScanState.RoomScanWaiting => false,
+
             RoomScanState.FloorScanning => false,
 
             RoomScanState.FloorScanWaiting => false,
