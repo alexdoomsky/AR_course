@@ -1,0 +1,15 @@
+{
+  "friendlyName": "Nothing Phone (3a) Pro",
+  "version": 1,
+  "screens": [
+    {
+      "width": 1080,
+      "height": 2392,
+      "dpi": 387.0
+    }
+  ],
+  "systemInfo": {
+    "deviceModel": "Nothing Phone (3a) Pro",
+    "operatingSystem": "Android"
+  }
+}
