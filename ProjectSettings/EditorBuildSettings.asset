@@ -5,15 +5,18 @@ EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
   m_Scenes:
+  - enabled: 1
+    path: Assets/Scenes/mainmenu.unity
+    guid: 4755b35b590504809a7525fd2109c2e2
   - enabled: 0
     path: Assets/Scenes/test.unity
     guid: b191eccca263fb1ed98b227108f27a74
   - enabled: 1
-    path: Assets/Scenes/mainmenu.unity
-    guid: 4755b35b590504809a7525fd2109c2e2
-  - enabled: 1
-    path: Assets/Scenes/AR_scene.unity
+    path: Assets/Scenes/AR_scene_mesh.unity
     guid: 50ea01b5b7064452dbd4c7d370a8fa91
+  - enabled: 1
+    path: Assets/Scenes/AR_scene_planes.unity
+    guid: 525cd5311d9bec3a1b844922cf29c336
   m_configObjects:
     Niantic.Lightship.AR.AuthBuildSettings: {fileID: 11400000, guid: 1860918fed24c9888bb922382f4d4dd3, type: 2}
     Niantic.Lightship.AR.LightshipSettings: {fileID: 11400000, guid: 3bfdc9eb96f77dce6ae31481e1d9fd93, type: 2}

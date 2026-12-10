@@ -41,6 +41,41 @@ public static class RoomGeometryBuilder
         out RoomPolygon polygon,
         out string error)
     {
+        return TryBuild(
+            scanData,
+            RoomShape.Freeform,
+            out polygon,
+            out error
+        );
+    }
+
+    public static bool TryBuild(
+        RoomScanData scanData,
+        RoomShape roomShape,
+        out RoomPolygon polygon,
+        out string error)
+    {
+        if (roomShape == RoomShape.Rectangular)
+        {
+            return TryBuildRectangular(
+                scanData,
+                out polygon,
+                out error
+            );
+        }
+
+        return TryBuildFreeform(
+            scanData,
+            out polygon,
+            out error
+        );
+    }
+
+    private static bool TryBuildFreeform(
+        RoomScanData scanData,
+        out RoomPolygon polygon,
+        out string error)
+    {
         polygon = null;
         error = null;
 
@@ -369,6 +404,471 @@ public static class RoomGeometryBuilder
         Debug.Log(log.ToString());
 
         return true;
+    }
+
+
+    // ==================================================
+    // RECTANGULAR ROOM BUILDER
+    // ==================================================
+
+    private const float MaximumRectangularCorrectionAngle = 20f;
+
+    private struct WallSource
+    {
+        public Vector2 normal;
+        public Vector2 point;
+        public Vector2 cameraPosition;
+    }
+
+    private static bool TryBuildRectangular(
+        RoomScanData scanData,
+        out RoomPolygon polygon,
+        out string error)
+    {
+        polygon = null;
+        error = null;
+
+        StringBuilder log = new StringBuilder();
+        log.AppendLine($"{LogTag} ===== RECTANGULAR BUILD START =====");
+
+        if (scanData == null)
+            return Fail("Room scan data is null.", log, out error);
+
+        if (!scanData.HasFloor)
+            return Fail("Floor has not been selected.", log, out error);
+
+        if (scanData.walls == null || scanData.walls.Count != 4)
+        {
+            return Fail(
+                "A rectangular room requires exactly four walls.",
+                log,
+                out error
+            );
+        }
+
+        PlaneSnapshot floor = scanData.floor;
+        Quaternion inverseFloorRotation =
+            Quaternion.Inverse(floor.rotation);
+
+        List<WallSource> walls = new List<WallSource>(4);
+
+        for (int i = 0; i < scanData.walls.Count; i++)
+        {
+            PlaneSnapshot wall = scanData.walls[i];
+
+            if (wall == null || !wall.IsValid())
+                return Fail($"Wall {i} has an invalid snapshot.", log, out error);
+
+            if (!wall.hasCameraPosition)
+            {
+                return Fail(
+                    $"Wall {i} does not contain camera position.",
+                    log,
+                    out error
+                );
+            }
+
+            Vector3 localPosition =
+                inverseFloorRotation * (wall.position - floor.position);
+
+            Vector3 localNormal =
+                inverseFloorRotation * wall.normal;
+
+            Vector3 localCameraPosition =
+                inverseFloorRotation * (wall.cameraPosition - floor.position);
+
+            Vector2 point = new Vector2(localPosition.x, localPosition.z);
+            Vector2 normal = new Vector2(localNormal.x, localNormal.z);
+            Vector2 cameraPosition = new Vector2(
+                localCameraPosition.x,
+                localCameraPosition.z
+            );
+
+            if (normal.sqrMagnitude < Epsilon)
+            {
+                return Fail(
+                    $"Wall {i} has invalid orientation relative to floor.",
+                    log,
+                    out error
+                );
+            }
+
+            normal.Normalize();
+
+            if (Mathf.Abs(Vector2.Dot(normal, cameraPosition - point)) < Epsilon)
+            {
+                return Fail(
+                    $"Camera is too close to wall {i} to determine inside side.",
+                    log,
+                    out error
+                );
+            }
+
+            walls.Add(new WallSource
+            {
+                normal = normal,
+                point = point,
+                cameraPosition = cameraPosition
+            });
+
+            log.AppendLine(
+                $"Wall {i}: point={point}, normal={normal}, camera={cameraPosition}"
+            );
+        }
+
+        // Для четырёх стен существует ровно три варианта разбиения
+        // на две пары противоположных стен.
+        int[][] pairings =
+        {
+            new[] { 0, 1, 2, 3 },
+            new[] { 0, 2, 1, 3 },
+            new[] { 0, 3, 1, 2 }
+        };
+
+        int bestPairingIndex = -1;
+        float bestScore = float.PositiveInfinity;
+        Vector2 bestAxisA = Vector2.zero;
+        Vector2 bestAxisB = Vector2.zero;
+        float bestPairAError = 0f;
+        float bestPairBError = 0f;
+        float bestOrthogonalError = 0f;
+
+        for (int i = 0; i < pairings.Length; i++)
+        {
+            int[] pairing = pairings[i];
+
+            if (!TryEvaluatePairing(
+                walls,
+                pairing[0],
+                pairing[1],
+                pairing[2],
+                pairing[3],
+                out Vector2 axisA,
+                out Vector2 axisB,
+                out float pairAError,
+                out float pairBError,
+                out float orthogonalError,
+                out float score))
+            {
+                continue;
+            }
+
+            log.AppendLine(
+                $"Pairing {i}: ({pairing[0]},{pairing[1]}) + " +
+                $"({pairing[2]},{pairing[3]}), " +
+                $"pairErrors=({pairAError:F2},{pairBError:F2}), " +
+                $"orthogonalError={orthogonalError:F2}, score={score:F2}"
+            );
+
+            if (score < bestScore)
+            {
+                bestScore = score;
+                bestPairingIndex = i;
+                bestAxisA = axisA;
+                bestAxisB = axisB;
+                bestPairAError = pairAError;
+                bestPairBError = pairBError;
+                bestOrthogonalError = orthogonalError;
+            }
+        }
+
+        if (bestPairingIndex < 0)
+        {
+            return Fail(
+                "Could not identify two pairs of opposite walls.",
+                log,
+                out error
+            );
+        }
+
+        int[] bestPairing = pairings[bestPairingIndex];
+
+        // Сдвигаем обе средние оси навстречу друг другу на половину
+        // ошибки, чтобы получить строго перпендикулярные направления.
+        float angleA = Mathf.Atan2(bestAxisA.y, bestAxisA.x) * Mathf.Rad2Deg;
+        float angleB = Mathf.Atan2(bestAxisB.y, bestAxisB.x) * Mathf.Rad2Deg;
+
+        float delta = Mathf.Repeat(angleB - angleA, 180f);
+        float orthogonalCorrection = delta - 90f;
+
+        float correctedAngleA = angleA + orthogonalCorrection * 0.5f;
+        float correctedAngleB = angleB - orthogonalCorrection * 0.5f;
+
+        Vector2 correctedAxisA = DirectionFromAngle(correctedAngleA);
+        Vector2 correctedAxisB = DirectionFromAngle(correctedAngleB);
+
+        log.AppendLine(
+            $"Selected pairing: ({bestPairing[0]},{bestPairing[1]}) + " +
+            $"({bestPairing[2]},{bestPairing[3]})"
+        );
+        log.AppendLine(
+            $"Pair errors: A={bestPairAError:F2}, B={bestPairBError:F2}, " +
+            $"orthogonal={bestOrthogonalError:F2}"
+        );
+        log.AppendLine(
+            $"Corrected axes: A={correctedAxisA}, B={correctedAxisB}"
+        );
+
+        List<WallLine> correctedLines = new List<WallLine>(4);
+
+        for (int i = 0; i < 4; i++)
+        {
+            bool belongsToPairA =
+                i == bestPairing[0] || i == bestPairing[1];
+
+            Vector2 axis = belongsToPairA
+                ? correctedAxisA
+                : correctedAxisB;
+
+            // Сохраняем исходную ориентацию нормали конкретной стены.
+            // Это позволяет не менять смысл camera-side.
+            if (Vector2.Dot(axis, walls[i].normal) < 0f)
+                axis = -axis;
+
+            float cameraSide = Vector2.Dot(
+                axis,
+                walls[i].cameraPosition - walls[i].point
+            );
+
+            if (Mathf.Abs(cameraSide) < Epsilon)
+            {
+                return Fail(
+                    $"Could not determine the inside side of wall {i} after correction.",
+                    log,
+                    out error
+                );
+            }
+
+            float deviation = UnsignedAngle(axis, walls[i].normal);
+
+            log.AppendLine(
+                $"Wall {i}: correctedNormal={axis}, " +
+                $"angularCorrection={deviation:F2} degrees, " +
+                $"cameraSide={cameraSide:F4}"
+            );
+
+            if (deviation > MaximumRectangularCorrectionAngle)
+            {
+                return Fail(
+                    $"Wall {i} requires an excessive normal correction " +
+                    $"({deviation:F1} degrees). Scan the wall again.",
+                    log,
+                    out error
+                );
+            }
+
+            correctedLines.Add(new WallLine(
+                axis,
+                walls[i].point,
+                Mathf.Sign(cameraSide)
+            ));
+        }
+
+        // Пересекаем только стены из разных противоположных пар.
+        // В результате должны получиться ровно четыре угла.
+        List<Vector2> intersections = new List<Vector2>(4);
+
+        for (int a = 0; a < 2; a++)
+        {
+            int wallA = bestPairing[a];
+
+            for (int b = 2; b < 4; b++)
+            {
+                int wallB = bestPairing[b];
+
+                if (!TryIntersectLines(
+                    correctedLines[wallA],
+                    correctedLines[wallB],
+                    out Vector2 intersection))
+                {
+                    return Fail(
+                        "Could not intersect the corrected wall planes.",
+                        log,
+                        out error
+                    );
+                }
+
+                for (int k = 0; k < correctedLines.Count; k++)
+                {
+                    float insideValue =
+                        correctedLines[k].Evaluate(intersection);
+
+                    if (insideValue < -InsideTolerance)
+                    {
+                        return Fail(
+                            $"The intersection of walls {wallA} and {wallB} " +
+                            $"is outside wall {k}. " +
+                            "Make sure you were standing inside the room while scanning.",
+                            log,
+                            out error
+                        );
+                    }
+                }
+
+                intersections.Add(intersection);
+
+                log.AppendLine(
+                    $"Corner ({wallA},{wallB}) = {intersection}"
+                );
+            }
+        }
+
+        List<Vector2> hull = BuildConvexHull(intersections);
+
+        if (hull.Count != 4)
+        {
+            return Fail(
+                "Could not produce four room corners after correction.",
+                log,
+                out error
+            );
+        }
+
+        float area = Mathf.Abs(SignedArea(hull));
+
+        if (area < MinimumArea)
+        {
+            return Fail(
+                "The resulting room area is too small.",
+                log,
+                out error
+            );
+        }
+
+        float minEdgeLength = float.PositiveInfinity;
+        float maxEdgeLength = 0f;
+
+        for (int i = 0; i < hull.Count; i++)
+        {
+            float edgeLength = Vector2.Distance(
+                hull[i],
+                hull[(i + 1) % hull.Count]
+            );
+
+            minEdgeLength = Mathf.Min(minEdgeLength, edgeLength);
+            maxEdgeLength = Mathf.Max(maxEdgeLength, edgeLength);
+        }
+
+        if (minEdgeLength < 0.2f || maxEdgeLength > 30f)
+        {
+            return Fail(
+                "The resulting room dimensions appear invalid. " +
+                "Check the selected walls.",
+                log,
+                out error
+            );
+        }
+
+        Vector2 firstWallNormal = correctedLines[0].normal;
+        Vector2 firstWallDirection = new Vector2(
+            firstWallNormal.y,
+            -firstWallNormal.x
+        ).normalized;
+
+        polygon = new RoomPolygon(hull, firstWallDirection);
+
+        log.AppendLine(
+            $"Rectangular polygon: vertices={hull.Count}, " +
+            $"area={area:F3} m², perimeter={polygon.Perimeter:F3} m"
+        );
+        log.AppendLine($"{LogTag} ===== RECTANGULAR BUILD SUCCESS =====");
+
+        Debug.Log(log.ToString());
+
+        return true;
+    }
+
+    private static bool TryEvaluatePairing(
+        List<WallSource> walls,
+        int a0,
+        int a1,
+        int b0,
+        int b1,
+        out Vector2 axisA,
+        out Vector2 axisB,
+        out float pairAError,
+        out float pairBError,
+        out float orthogonalError,
+        out float score)
+    {
+        axisA = Vector2.zero;
+        axisB = Vector2.zero;
+        pairAError = 0f;
+        pairBError = 0f;
+        orthogonalError = 0f;
+        score = float.PositiveInfinity;
+
+        if (!TryGetMeanNormal(
+            walls[a0].normal,
+            walls[a1].normal,
+            out axisA,
+            out pairAError))
+        {
+            return false;
+        }
+
+        if (!TryGetMeanNormal(
+            walls[b0].normal,
+            walls[b1].normal,
+            out axisB,
+            out pairBError))
+        {
+            return false;
+        }
+
+        float angleA = Mathf.Atan2(axisA.y, axisA.x) * Mathf.Rad2Deg;
+        float angleB = Mathf.Atan2(axisB.y, axisB.x) * Mathf.Rad2Deg;
+
+        float delta = Mathf.Repeat(angleB - angleA, 180f);
+        orthogonalError = Mathf.Abs(delta - 90f);
+
+        score =
+            pairAError * pairAError +
+            pairBError * pairBError +
+            orthogonalError * orthogonalError;
+
+        return true;
+    }
+
+    private static bool TryGetMeanNormal(
+        Vector2 first,
+        Vector2 second,
+        out Vector2 mean,
+        out float pairError)
+    {
+        mean = Vector2.zero;
+        pairError = 0f;
+
+        if (Vector2.Dot(first, second) < 0f)
+            second = -second;
+
+        Vector2 sum = first + second;
+
+        if (sum.sqrMagnitude < Epsilon)
+            return false;
+
+        mean = sum.normalized;
+
+        pairError = UnsignedAngle(first, second);
+
+        return true;
+    }
+
+    private static Vector2 DirectionFromAngle(float angleDegrees)
+    {
+        float radians = angleDegrees * Mathf.Deg2Rad;
+
+        return new Vector2(
+            Mathf.Cos(radians),
+            Mathf.Sin(radians)
+        ).normalized;
+    }
+
+    private static float UnsignedAngle(Vector2 first, Vector2 second)
+    {
+        float angle = Vector2.Angle(first, second);
+
+        return Mathf.Min(angle, 180f - angle);
     }
 
     private static bool Fail(
