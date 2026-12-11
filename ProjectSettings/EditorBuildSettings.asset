@@ -12,9 +12,9 @@ EditorBuildSettings:
     path: Assets/Scenes/test.unity
     guid: b191eccca263fb1ed98b227108f27a74
   - enabled: 1
-    path: Assets/Scenes/AR_scene_mesh.unity
+    path: Assets/Scenes/AR_scene.unity
     guid: 50ea01b5b7064452dbd4c7d370a8fa91
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/AR_scene_planes.unity
     guid: 525cd5311d9bec3a1b844922cf29c336
   m_configObjects:

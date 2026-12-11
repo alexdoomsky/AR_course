@@ -12,6 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 503611c1ba31a6378a8a17d3588737d8, type: 3}
   m_Name: RoomScanConfig
   m_EditorClassIdentifier: Assembly-CSharp::RoomScanConfig
+  defaultAutomaticWallCount: 4
+  roomShape: 1
   enableFurnitureScanning: 0
   enableMeasurementPointPreview: 1
   enableSignalMeasuring: 1
@@ -63,6 +65,11 @@ MonoBehaviour:
   finishHeatmapPreviewButton: "\u0417\u0430\u0432\u0435\u0440\u0448\u0438\u0442\u044C
     \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440"
   minimumWalls: 4
+  automaticWallDuplicateAngleTolerance: 25
+  automaticWallDuplicateDistanceTolerance: 0.6
+  automaticMinimumOppositeWallDistance: 1
+  automaticRectangularPairAngleTolerance: 25
+  automaticRectangularOrthogonalTolerance: 35
   parallelPlaneAngleTolerance: 5
   parallelPlaneDistanceTolerance: 0.15
   meshFloorNormalToleranceDegrees: 20
